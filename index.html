@@ -48,6 +48,13 @@
       text-transform: uppercase;
       animation: pulse 2s ease-in-out infinite;
     }
+    .horse {
+      width: 8rem;
+      height: auto;
+      margin-bottom: 1.5rem;
+      filter: drop-shadow(0 0 22px rgba(124, 92, 255, .55));
+      animation: float 4s ease-in-out infinite;
+    }
     .hand {
       display: flex;
       justify-content: center;
@@ -83,12 +90,25 @@
     @keyframes float { 50% { margin-top: -.6rem; } }
     @keyframes pulse { 50% { box-shadow: 0 0 18px rgba(124, 92, 255, .7); } }
     @media (prefers-reduced-motion: reduce) {
-      .card, .badge { animation: none; }
+      .card, .badge, .horse { animation: none; }
     }
   </style>
 </head>
 <body>
   <main>
+    <svg class="horse" viewBox="0 0 200 240" role="img" aria-label="A horse">
+      <defs>
+        <linearGradient id="horse-gradient" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#7c5cff"/>
+          <stop offset="1" stop-color="#00d4ff"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#horse-gradient)" d="M28 240 C30 180 30 130 50 90 C56 70 62 50 70 38 L72 8 L88 32 C98 30 108 34 116 42 C132 56 150 90 168 128 C178 140 184 154 182 170 C180 186 168 194 154 192 C146 190 142 184 138 178 C128 172 118 168 112 160 C104 170 102 184 108 200 C112 214 116 228 122 240 Z"/>
+      <path fill="#0f1020" opacity=".55" d="M28 240 C30 180 30 130 50 90 C58 100 60 130 56 160 C54 190 58 220 64 240 Z"/>
+      <circle cx="112" cy="70" r="6" fill="#0f1020"/>
+      <circle cx="114" cy="68" r="2" fill="#fff"/>
+      <ellipse cx="172" cy="166" rx="4" ry="6" fill="#0f1020" opacity=".6" transform="rotate(-20 172 166)"/>
+    </svg>
     <div class="hand" id="hand" aria-label="Sample planning poker cards"></div>
     <h1>Planning Poker</h1>
     <p>Join a room, vote privately, reveal together and agree on an estimate.</p>
