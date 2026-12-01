@@ -1,0 +1,82 @@
+name: 🚀 Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; let an in-flight deploy finish rather than cancel it half-way.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  ENTRY_FILE: index.html
+
+jobs:
+  package:
+    name: 📦 Package static site
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v4
+
+      - name: 🔍 Verify single-file app
+        run: |
+          if [ ! -f "$ENTRY_FILE" ]; then
+            echo "::error title=Missing entry file::$ENTRY_FILE not found at the repository root. The app must be a single HTML file."
+            exit 1
+          fi
+          if grep -Eiq '<script[^>]+src=["'"'"'][^"'"'"']*(react|vue|angular|svelte)' "$ENTRY_FILE"; then
+            echo "::warning title=Framework detected::$ENTRY_FILE appears to load a UI framework, which the project forbids."
+          fi
+          echo "✅ $ENTRY_FILE found ($(wc -c < "$ENTRY_FILE") bytes)"
+
+      - name: 🧱 Stage site
+        run: |
+          mkdir -p _site
+          cp "$ENTRY_FILE" _site/index.html
+          touch _site/.nojekyll
+
+      - name: ⚙️ Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: 📤 Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: 🌍 Deploy
+    needs: package
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: ✨ Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: 🎉 Launch report
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          {
+            echo '# 🚀 Deployment successful'
+            echo ''
+            echo '> 🃏 **Planning Poker** is live. Time to estimate!'
+            echo ''
+            echo '| | |'
+            echo '|---|---|'
+            echo "| 🌐 **Live site** | ${PAGE_URL} |"
+            echo "| 🔖 **Commit** | \`${GITHUB_SHA::7}\` |"
+            echo "| 🌿 **Branch** | \`${GITHUB_REF_NAME}\` |"
+            echo "| 👤 **Triggered by** | @${GITHUB_ACTOR} |"
+            echo "| 🕒 **Deployed at** | $(date -u '+%Y-%m-%d %H:%M UTC') |"
+          } >> "$GITHUB_STEP_SUMMARY"

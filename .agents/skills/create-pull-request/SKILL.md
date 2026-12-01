@@ -1,15 +1,15 @@
 ---
 name: create-pull-request
-description: Create a GitHub pull request from the commits already made locally. Gathers the committed changes, puts them on a branch, writes a proper title and description ending with a smiley, and opens the PR with the gh CLI. Use whenever the user wants to create, open, raise or submit a pull request (PR).
+description: Create a GitHub pull request from local changes. Commits any uncommitted and untracked files, puts the commits on a branch, writes a proper title and description ending with a smiley, and opens the PR with the gh CLI. Use whenever the user wants to create, open, raise or submit a pull request (PR).
 ---
 
 # Create Pull Request
 
-Turn the commits already made locally into a GitHub pull request with a clear description, using `git` and the `gh` CLI.
+Turn the local changes into a GitHub pull request with a clear description, using `git` and the `gh` CLI. Uncommitted changes, including untracked files, are committed first.
 
 ## Rules
 
-1. **Committed changes only.** Never stage, commit, stash or discard anything. If the working tree has uncommitted changes, warn the user that they are not included, and carry on.
+1. **Commit outstanding work, nothing else.** Uncommitted changes, including untracked files, are staged and committed as part of this skill (step 2). Never stash or discard anything. Never commit files that look like secrets (`.env`, keys, credentials) or are ignored by `.gitignore`; flag them to the user instead.
 2. **Never rewrite history.** No force-push, rebase, amend or reset.
 3. **Approval before any remote write.** Show the branch name, title and full description in chat, and wait for the user to confirm before pushing or creating the PR. Reading (git status, log, diff, `gh pr list`) runs automatically.
 4. **Never invent details.** Describe only what the commits and diff show. Do not make up issue numbers, test results or motivations; ask when something is unclear.
@@ -22,23 +22,27 @@ Turn the commits already made locally into a GitHub pull request with a clear de
 
 ## Steps
 
-### 1. Gather the committed changes
+### 1. Inspect the working tree
 
-1. Run `git status --short --branch` and note the current branch and any uncommitted changes.
+1. Run `git status --short --branch` and note the current branch, modified files and untracked files (`??`).
 2. Run `git fetch origin` so the base branch is current.
-3. Run `git log --oneline origin/<base>..HEAD` and `git diff origin/<base>...HEAD --stat`, then read the diff as needed to understand the changes.
-4. If there are no commits ahead of the base branch, **stop** and tell the user there is nothing to open a PR for.
 
 ### 2. Check for an existing PR
 
 If already on a feature branch, run `gh pr list --head <branch> --state open`. If a PR exists, report its URL and **stop**; do not create a duplicate.
 
-### 3. Choose the branch
+### 3. Choose the branch and commit outstanding work
 
-- If on the base branch, create a new branch at the current commit with `git switch -c <branch-name>`. The base branch itself is left untouched locally.
-- If already on a feature branch, reuse it.
+1. If on the base branch, create a new branch at the current commit with `git switch -c <branch-name>`. The base branch itself is left untouched locally. If already on a feature branch, reuse it.
+2. If the working tree has modified or untracked files, stage them with `git add -A` (after excluding anything covered by the secrets rule) and commit with a short imperative message summarising the change, ending with the trailer `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`. Group unrelated changes into separate commits where that is clearer.
+3. Run `git status --short` to confirm the working tree is clean.
 
-### 4. Write the title and description
+### 4. Gather the committed changes
+
+1. Run `git log --oneline origin/<base>..HEAD` and `git diff origin/<base>...HEAD --stat`, then read the diff as needed to understand the changes.
+2. If there are still no commits ahead of the base branch, **stop** and tell the user there is nothing to open a PR for.
+
+### 5. Write the title and description
 
 Draft from the commits and diff.
 
@@ -64,7 +68,7 @@ Draft from the commits and diff.
 
 **The description must end with a smiley emoticon, `:-)`, as its very last characters.** Nothing follows it: no footer, signature, checklist or trailing text.
 
-### 5. Confirm, then publish
+### 6. Confirm, then publish
 
 1. Show the branch name, title and full description in chat and ask the user to confirm or request changes. Wait.
 2. After confirmation, push with `git push -u origin <branch>` (never with `--force`).

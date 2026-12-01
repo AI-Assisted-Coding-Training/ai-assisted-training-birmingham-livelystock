@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Planning Poker — coming soon</title>
+  <style>
+    :root {
+      --bg: #0f1020;
+      --card: #1b1d3a;
+      --accent: #7c5cff;
+      --accent-2: #00d4ff;
+      --text: #eef0ff;
+      --muted: #9aa0c7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 2rem 1rem;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 20% 20%, rgba(124, 92, 255, .25), transparent 45%),
+        radial-gradient(circle at 80% 80%, rgba(0, 212, 255, .2), transparent 45%),
+        var(--bg);
+    }
+    main { text-align: center; max-width: 40rem; }
+    h1 {
+      font-size: clamp(2rem, 6vw, 3.5rem);
+      margin: 2rem 0 .5rem;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    p { color: var(--muted); line-height: 1.6; margin: .5rem 0; }
+    .badge {
+      display: inline-block;
+      margin-top: 1.5rem;
+      padding: .4rem 1rem;
+      border: 1px solid var(--accent);
+      border-radius: 999px;
+      font-size: .85rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      animation: pulse 2s ease-in-out infinite;
+    }
+    .hand {
+      display: flex;
+      justify-content: center;
+      height: 11rem;
+      margin-top: 1rem;
+    }
+    .card {
+      width: 6rem;
+      height: 9rem;
+      margin: 0 -.9rem;
+      display: grid;
+      place-items: center;
+      font-size: 2.2rem;
+      font-weight: 700;
+      border-radius: .9rem;
+      background: linear-gradient(160deg, var(--card), #262a55);
+      border: 2px solid rgba(255, 255, 255, .12);
+      box-shadow: 0 10px 25px rgba(0, 0, 0, .45);
+      color: var(--text);
+      font-family: inherit;
+      transform: rotate(calc((var(--i) - 3) * 7deg));
+      transition: transform .25s ease, border-color .25s ease;
+      animation: float 4s ease-in-out infinite;
+      animation-delay: calc(var(--i) * -.6s);
+      cursor: pointer;
+    }
+    .card:hover, .card.picked {
+      transform: translateY(-1.5rem) rotate(0deg) scale(1.1);
+      border-color: var(--accent-2);
+      z-index: 1;
+    }
+    #picked { min-height: 1.6rem; color: var(--accent-2); }
+    @keyframes float { 50% { margin-top: -.6rem; } }
+    @keyframes pulse { 50% { box-shadow: 0 0 18px rgba(124, 92, 255, .7); } }
+    @media (prefers-reduced-motion: reduce) {
+      .card, .badge { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="hand" id="hand" aria-label="Sample planning poker cards"></div>
+    <h1>Planning Poker</h1>
+    <p>Join a room, vote privately, reveal together and agree on an estimate.</p>
+    <p id="picked" aria-live="polite">Pick a card to try your luck.</p>
+    <span class="badge">🚧 Coming soon</span>
+  </main>
+
+  <script>
+    const values = ['1', '2', '3', '5', '8', '13', '?'];
+    const hand = document.getElementById('hand');
+    const picked = document.getElementById('picked');
+
+    values.forEach((value, i) => {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'card';
+      card.style.setProperty('--i', i);
+      card.textContent = value;
+      card.addEventListener('click', () => {
+        hand.querySelectorAll('.card').forEach(c => c.classList.remove('picked'));
+        card.classList.add('picked');
+        picked.textContent = value === '?' ? 'You need more information.' : `You estimated ${value}.`;
+      });
+      hand.appendChild(card);
+    });
+  </script>
+</body>
+</html>
