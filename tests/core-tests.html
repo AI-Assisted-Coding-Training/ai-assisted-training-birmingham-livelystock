@@ -55,7 +55,7 @@
                  numberDuplicateNames, buildSocketUrl, buildShareLink,
                  FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, RECONNECT_DELAYS, RECONNECT_ATTEMPT_TIMEOUT, reconnectDelay, reconnectSuccessMessage,
                  summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
-                 isRoomLeader, sortedVoteValues, canStartNewRound, roomErrorKind, revealErrorMessage, resetErrorMessage,
+                 isRoomLeader, sortedVoteValues, namedVoteValues, canStartNewRound, roomErrorKind, revealErrorMessage, resetErrorMessage,
                  NO_VOTE, pickCard, rollBackVote, applyRoomState };`)();
     }
 
@@ -64,7 +64,7 @@
               numberDuplicateNames, buildSocketUrl, buildShareLink,
               FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, RECONNECT_DELAYS, RECONNECT_ATTEMPT_TIMEOUT, reconnectDelay, reconnectSuccessMessage,
               summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
-              isRoomLeader, sortedVoteValues, canStartNewRound, roomErrorKind, revealErrorMessage, resetErrorMessage,
+              isRoomLeader, sortedVoteValues, namedVoteValues, canStartNewRound, roomErrorKind, revealErrorMessage, resetErrorMessage,
               NO_VOTE, pickCard, rollBackVote, applyRoomState } = core;
       const s = n => 'a'.repeat(n);
 
@@ -243,6 +243,21 @@
         assertEqual(sortedVoteValues({ h: '13', a: '?', b: '5', c: '2', d: '5', e: 'Coffee' }),
           ['2', '5', '5', '13', '?', 'Coffee']);
         assertEqual(sortedVoteValues({}), []);
+      });
+
+      test('named votes match sorted values to voter IDs and use duplicate labels from the full roster', () => {
+        const state = room([
+          { id: 'h', name: 'Sam', hasVoted: false },
+          { id: 'a', name: 'Sam', hasVoted: true },
+          { id: 'b', name: 'Lee', hasVoted: true },
+          { id: 'c', name: 'Jo', hasVoted: true },
+        ], { revealed: true, votes: { b: '5', c: '13', a: '5' } });
+        assertEqual(namedVoteValues(state), ['5 — Sam 2', '5 — Lee', '13 — Jo']);
+      });
+
+      test('named results preserve a vote with no matching roster entry without exposing the ID', () => {
+        assertEqual(namedVoteValues(room([], { revealed: true, votes: { missing: '8' } })),
+          ['8 — Voter unavailable']);
       });
 
       test('reveal refusals are distinct from vote and ambiguous errors', () => {

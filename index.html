@@ -354,9 +354,10 @@
       <button type="button" id="new-round" hidden>Start new round</button>
       <div aria-live="polite">
         <section id="vote-results" aria-labelledby="results-heading" hidden>
-          <h2 id="results-heading">Revealed votes</h2>
+          <h2 id="results-heading" tabindex="-1">Revealed votes</h2>
           <p id="results-message" hidden></p>
           <ul id="revealed-values"></ul>
+          <button type="button" id="reveal-names" hidden>Reveal names</button>
         </section>
       </div>
       <p id="coffee-summary" class="coffee-summary" aria-live="polite" hidden></p>
@@ -514,9 +515,9 @@
       return !!(me && state && state.hostId === me);
     }
 
-    function sortedVoteValues(votes) {
+    function sortedVoteEntries(votes) {
       const integer = /^\d+$/;
-      return Object.values(votes).sort((a, b) => {
+      return Object.entries(votes).sort(([aId, a], [bId, b]) => {
         const aIsNumber = integer.test(a);
         const bIsNumber = integer.test(b);
         if (aIsNumber !== bIsNumber) return aIsNumber ? -1 : 1;
@@ -524,8 +525,18 @@
           const x = BigInt(a), y = BigInt(b);
           if (x !== y) return x < y ? -1 : 1;
         }
-        return a < b ? -1 : a > b ? 1 : 0;
+        if (a !== b) return a < b ? -1 : 1;
+        return aId < bId ? -1 : aId > bId ? 1 : 0;
       });
+    }
+
+    function sortedVoteValues(votes) {
+      return sortedVoteEntries(votes).map(([, value]) => value);
+    }
+
+    function namedVoteValues(state) {
+      const labels = new Map(numberDuplicateNames(state.users).map(user => [user.id, user.label]));
+      return sortedVoteEntries(state.votes).map(([id, value]) => `${value} — ${labels.get(id) ?? 'Voter unavailable'}`);
     }
 
     function canStartNewRound(state, me) {
@@ -609,7 +620,8 @@
       scoringModalClose: $('scoring-modal-close'),
       scoringGuidance: $('scoring-guidance'),
       revealVotes: $('reveal-votes'), newRound: $('new-round'), voteResults: $('vote-results'),
-      resultsMessage: $('results-message'), revealedValues: $('revealed-values'),
+      resultsHeading: $('results-heading'), resultsMessage: $('results-message'),
+      revealedValues: $('revealed-values'), revealNames: $('reveal-names'),
     };
 
     let socket = null;
@@ -717,7 +729,7 @@
       session = {
         room, name, me: null, joined: false, vote: NO_VOTE, lastState: null,
         recovering: false, stopped: false, reconnectAttempt: 0,
-        reconnectTimer: null, attemptTimer: null, pending: null,
+        reconnectTimer: null, attemptTimer: null, pending: null, namesShown: false,
       };
       openSocket(false);
     }
@@ -745,6 +757,7 @@
         try { msg = JSON.parse(event.data); } catch (e) { return; }
         if (msg.type === 'welcome') {
           session.me = msg.userId;
+          session.namesShown = false;
         } else if (msg.type === 'state') {
           clearTimeout(session.attemptTimer);
           if (!session.joined) {
@@ -768,6 +781,7 @@
               (session.pending === 'reset' && !canStartNewRound(msg, session.me))) {
             session.pending = null;
           }
+          if (!msg.revealed) session.namesShown = false;
           session.vote = applyRoomState(session.vote, session.lastState, msg, session.me);
           session.lastState = msg;
           renderRoom(msg);
@@ -812,6 +826,7 @@
       el.voteResults.classList.add('stale');
       el.leaderNote.hidden = true;
       el.coffeeSummary.hidden = true;
+      el.revealNames.hidden = true;
       renderVotingControls();
       scheduleReconnect();
     }
@@ -923,13 +938,15 @@
 
     function renderResults(state) {
       el.voteResults.hidden = !state.revealed;
+      el.revealNames.hidden = !canRevealNames();
       if (!state.revealed) {
         el.revealedValues.replaceChildren();
         showNotice(el.resultsMessage, '');
         return;
       }
       const hasVoteMap = state.votes && typeof state.votes === 'object' && !Array.isArray(state.votes);
-      const values = hasVoteMap ? sortedVoteValues(state.votes) : [];
+      const values = !hasVoteMap ? [] :
+        session.namesShown ? namedVoteValues(state) : sortedVoteValues(state.votes);
       el.revealedValues.replaceChildren(...values.map(value => {
         const item = document.createElement('li');
         item.textContent = value;
@@ -941,6 +958,17 @@
 
     function roomConnected() {
       return !!(socket && socket.readyState === WebSocket.OPEN && session && session.joined && session.lastState);
+    }
+
+    function canRevealNames() {
+      return roomConnected() && session.lastState.revealed && !session.namesShown;
+    }
+
+    function revealNames() {
+      if (!canRevealNames()) return;
+      session.namesShown = true;
+      renderResults(session.lastState);
+      el.resultsHeading.focus();
     }
 
     function canVote() {
@@ -1067,6 +1095,7 @@
     el.copyButton.addEventListener('click', copyLink);
     el.revealVotes.addEventListener('click', revealVotes);
     el.newRound.addEventListener('click', startNewRound);
+    el.revealNames.addEventListener('click', revealNames);
     el.shareLink.addEventListener('focus', () => el.shareLink.select());
 
     // Modal event listeners
