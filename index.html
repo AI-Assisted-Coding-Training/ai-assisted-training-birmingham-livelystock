@@ -167,7 +167,7 @@
     }
     .coffee-summary .coffee-icon { font-size: 1.5rem; }
     #vote-count { color: var(--text); margin-bottom: 1.25rem; }
-    #reveal-votes, #vote-results { margin-bottom: 1.25rem; }
+    #reveal-votes, #new-round, #vote-results { margin-bottom: 1.25rem; }
     #revealed-values {
       display: flex;
       flex-wrap: wrap;
@@ -351,6 +351,7 @@
       <div id="cards" class="cards" role="group" aria-labelledby="cards-heading"></div>
       <p id="vote-count" aria-live="polite">Votes: 0 of 0</p>
       <button type="button" id="reveal-votes" hidden>Reveal votes</button>
+      <button type="button" id="new-round" hidden>Start new round</button>
       <div aria-live="polite">
         <section id="vote-results" aria-labelledby="results-heading" hidden>
           <h2 id="results-heading">Revealed votes</h2>
@@ -527,17 +528,25 @@
       });
     }
 
-    function roomErrorKind(message, revealPending) {
+    function canStartNewRound(state, me) {
+      return isRoomLeader(state, me) && (state.revealed || summariseVoting(state).voted > 0);
+    }
+
+    function roomErrorKind(message, pending) {
       switch (message) {
         case 'Only the host can reveal votes':
         case 'Votes are already revealed':
         case 'Invalid reveal message':
           return 'reveal';
+        case 'Only the host can reset votes':
+        case 'Votes are already reset':
+        case 'Invalid reset message':
+          return 'reset';
         case 'Voting is locked until reset':
         case 'Invalid vote message':
           return 'vote';
         default:
-          return revealPending ? 'ambiguous' : 'vote';
+          return pending ? 'ambiguous' : 'vote';
       }
     }
 
@@ -545,6 +554,12 @@
       if (message === 'Only the host can reveal votes') return 'Only the session leader can reveal the votes.';
       if (message === 'Votes are already revealed') return 'The votes have already been revealed.';
       return "Sorry, the votes couldn't be revealed. Please try again.";
+    }
+
+    function resetErrorMessage(message) {
+      if (message === 'Only the host can reset votes') return 'Only the session leader can start a new round.';
+      if (message === 'Votes are already reset') return 'The round is already clear. Pick a card to vote.';
+      return "Sorry, a new round couldn't be started. Please try again.";
     }
 
     // Local record of my own pick: the back end withholds vote values until the reveal
@@ -593,7 +608,7 @@
       scoringModal: $('scoring-modal'),
       scoringModalClose: $('scoring-modal-close'),
       scoringGuidance: $('scoring-guidance'),
-      revealVotes: $('reveal-votes'), voteResults: $('vote-results'),
+      revealVotes: $('reveal-votes'), newRound: $('new-round'), voteResults: $('vote-results'),
       resultsMessage: $('results-message'), revealedValues: $('revealed-values'),
     };
 
@@ -702,7 +717,7 @@
       session = {
         room, name, me: null, joined: false, vote: NO_VOTE, lastState: null,
         recovering: false, stopped: false, reconnectAttempt: 0,
-        reconnectTimer: null, attemptTimer: null, revealPending: false,
+        reconnectTimer: null, attemptTimer: null, pending: null,
       };
       openSocket(false);
     }
@@ -748,7 +763,11 @@
             showNotice(el.roomNotice, reconnectSuccessMessage(msg));
           }
           if (session.lastState && session.lastState.revealed !== msg.revealed) showNotice(el.roomNotice, '');
-          if (msg.revealed || !isRoomLeader(msg, session.me)) session.revealPending = false;
+          if (!isRoomLeader(msg, session.me) ||
+              (session.pending === 'reveal' && msg.revealed) ||
+              (session.pending === 'reset' && !canStartNewRound(msg, session.me))) {
+            session.pending = null;
+          }
           session.vote = applyRoomState(session.vote, session.lastState, msg, session.me);
           session.lastState = msg;
           renderRoom(msg);
@@ -785,7 +804,7 @@
       session.lastState = null;
       session.recovering = true;
       session.reconnectAttempt = 0;
-      session.revealPending = false;
+      session.pending = null;
       el.disconnected.hidden = false;
       el.disconnectedMessage.textContent = "You've been disconnected from the room. Reconnecting automatically…";
       el.stopReconnecting.hidden = false;
@@ -906,6 +925,7 @@
       el.voteResults.hidden = !state.revealed;
       if (!state.revealed) {
         el.revealedValues.replaceChildren();
+        showNotice(el.resultsMessage, '');
         return;
       }
       const hasVoteMap = state.votes && typeof state.votes === 'object' && !Array.isArray(state.votes);
@@ -924,7 +944,7 @@
     }
 
     function canVote() {
-      return roomConnected() && !session.lastState.revealed && !session.revealPending;
+      return roomConnected() && !session.lastState.revealed && !session.pending;
     }
 
     function canReveal() {
@@ -935,6 +955,8 @@
       renderCards();
       el.revealVotes.hidden = !roomConnected() || !isRoomLeader(session.lastState, session.me);
       el.revealVotes.disabled = !canReveal();
+      el.newRound.hidden = !roomConnected() || !canStartNewRound(session.lastState, session.me);
+      el.newRound.disabled = el.newRound.hidden || !!session.pending;
     }
 
     function renderCards() {
@@ -976,23 +998,40 @@
         showNotice(el.roomNotice, revealErrorMessage());
         return;
       }
-      session.revealPending = true;
+      session.pending = 'reveal';
+      showNotice(el.roomNotice, '');
+      renderVotingControls();
+    }
+
+    function startNewRound() {
+      if (!roomConnected()) {
+        showNotice(el.roomNotice, "You're not connected. Join again to start a new round.");
+        return;
+      }
+      if (!canStartNewRound(session.lastState, session.me) || session.pending) return;
+      try {
+        socket.send(JSON.stringify({ type: 'reset' }));
+      } catch (e) {
+        showNotice(el.roomNotice, resetErrorMessage());
+        return;
+      }
+      session.pending = 'reset';
       showNotice(el.roomNotice, '');
       renderVotingControls();
     }
 
     function handleRoomError(message) {
-      const kind = roomErrorKind(message, session.revealPending);
+      const kind = roomErrorKind(message, session.pending);
+      if (kind === session.pending || kind === 'ambiguous') session.pending = null;
       if (kind === 'vote') {
         if (!session.lastState.revealed) session.vote = rollBackVote(session.vote);
         showNotice(el.roomNotice, voteErrorMessage(message));
-      } else {
-        session.revealPending = false;
-        if (kind === 'ambiguous') {
-          showNotice(el.roomNotice, "The room couldn't process an action. Check the room and try again.");
-        } else if (message !== 'Votes are already revealed' || !session.lastState.revealed) {
-          showNotice(el.roomNotice, revealErrorMessage(message));
-        }
+      } else if (kind === 'reset') {
+        showNotice(el.roomNotice, resetErrorMessage(message));
+      } else if (kind === 'ambiguous') {
+        showNotice(el.roomNotice, "The room couldn't process an action. Check the room and try again.");
+      } else if (message !== 'Votes are already revealed' || !session.lastState.revealed) {
+        showNotice(el.roomNotice, revealErrorMessage(message));
       }
       renderVotingControls();
     }
@@ -1027,6 +1066,7 @@
     el.stopReconnecting.addEventListener('click', stopReconnect);
     el.copyButton.addEventListener('click', copyLink);
     el.revealVotes.addEventListener('click', revealVotes);
+    el.newRound.addEventListener('click', startNewRound);
     el.shareLink.addEventListener('focus', () => el.shareLink.select());
 
     // Modal event listeners
