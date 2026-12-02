@@ -156,6 +156,16 @@
       box-shadow: 0 8px 18px rgba(124, 92, 255, .5);
     }
     .cards button:disabled[aria-pressed="true"] { opacity: .85; }
+    .cards button.coffee-card { font-size: 1.8rem; }
+    .coffee-summary {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      margin: -.25rem 0 1rem;
+      color: var(--text);
+      font-weight: 700;
+    }
+    .coffee-summary .coffee-icon { font-size: 1.5rem; }
     #vote-count { color: var(--text); margin-bottom: 1.25rem; }
     #copy-status { min-height: 1.4rem; font-size: .9rem; }
     #copy-status.ok { color: var(--ok); }
@@ -244,6 +254,7 @@
       <h2 id="cards-heading">Pick your card</h2>
       <div id="cards" class="cards" role="group" aria-labelledby="cards-heading"></div>
       <p id="vote-count" aria-live="polite">Votes: 0 of 0</p>
+      <p id="coffee-summary" class="coffee-summary" aria-live="polite" hidden></p>
 
       <h2 id="people-heading">People in the room (<span id="people-count">0</span>)</h2>
       <ul id="people" class="people" aria-labelledby="people-heading" aria-live="polite"></ul>
@@ -324,7 +335,9 @@
       return url.toString();
     }
 
+    const COFFEE_CARD = '☕';
     const FIBONACCI_CARDS = ['1', '2', '3', '5', '8', '13', '?'];
+    const DECK_CARDS = [...FIBONACCI_CARDS, COFFEE_CARD];
 
     // Counts come only from hasVoted, never from vote values.
     function summariseVoting(state) {
@@ -334,6 +347,11 @@
         total: users.length,
         locked: !!(state && state.revealed),
       };
+    }
+
+    function countCoffeeVotes(state) {
+      if (!state || !state.revealed || !state.votes) return 0;
+      return Object.values(state.votes).filter(vote => vote === COFFEE_CARD).length;
     }
 
     function peopleForDisplay(state, me) {
@@ -395,16 +413,20 @@
       leaderNote: $('leader-note'), shareLink: $('share-link'),
       copyButton: $('copy-button'), copyStatus: $('copy-status'),
       people: $('people'), peopleCount: $('people-count'),
-      cards: $('cards'), voteCount: $('vote-count'),
+      cards: $('cards'), voteCount: $('vote-count'), coffeeSummary: $('coffee-summary'),
     };
 
     let socket = null;
     let session = null; // { room, name, me, joined, vote, lastState }
 
-    const cardButtons = FIBONACCI_CARDS.map(card => {
+    const cardButtons = DECK_CARDS.map(card => {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = card;
+      if (card === COFFEE_CARD) {
+        button.classList.add('coffee-card');
+        button.setAttribute('aria-label', 'Coffee');
+      }
       button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', () => castVote(card));
       return button;
@@ -542,6 +564,21 @@
       el.leaderNote.hidden = state.hostId !== session.me;
       const { voted, total } = summariseVoting(state);
       el.voteCount.textContent = `Votes: ${voted} of ${total}`;
+      if (state.revealed) {
+        const coffeeCount = countCoffeeVotes(state);
+        el.coffeeSummary.hidden = false;
+        el.coffeeSummary.replaceChildren();
+        const icon = document.createElement('span');
+        icon.className = 'coffee-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = COFFEE_CARD;
+        const label = document.createElement('span');
+        label.textContent = `Coffee: ${coffeeCount}`;
+        el.coffeeSummary.append(icon, label);
+      } else {
+        el.coffeeSummary.hidden = true;
+        el.coffeeSummary.replaceChildren();
+      }
       renderCards();
       const people = peopleForDisplay(state, session.me);
       el.peopleCount.textContent = people.length;
@@ -582,7 +619,7 @@
       const selected = session ? session.vote.selected : null;
       cardButtons.forEach((button, i) => {
         button.disabled = !enabled;
-        button.setAttribute('aria-pressed', String(FIBONACCI_CARDS[i] === selected));
+        button.setAttribute('aria-pressed', String(DECK_CARDS[i] === selected));
       });
     }
 
