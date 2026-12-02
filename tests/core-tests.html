@@ -53,7 +53,8 @@
       return new Function(`${source}
         return { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
                  numberDuplicateNames, buildSocketUrl, buildShareLink,
-                 FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
+                 FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, RECONNECT_DELAYS, RECONNECT_ATTEMPT_TIMEOUT, reconnectDelay, reconnectSuccessMessage,
+                 summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
                  isRoomLeader, sortedVoteValues, namedVoteValues, roomErrorKind, revealErrorMessage,
                  NO_VOTE, pickCard, rollBackVote, applyRoomState };`)();
     }
@@ -61,7 +62,8 @@
     loadCore().then(core => {
       const { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
               numberDuplicateNames, buildSocketUrl, buildShareLink,
-              FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
+              FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, RECONNECT_DELAYS, RECONNECT_ATTEMPT_TIMEOUT, reconnectDelay, reconnectSuccessMessage,
+              summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
               isRoomLeader, sortedVoteValues, namedVoteValues, roomErrorKind, revealErrorMessage,
               NO_VOTE, pickCard, rollBackVote, applyRoomState } = core;
       const s = n => 'a'.repeat(n);
@@ -167,6 +169,21 @@
       test('deck includes Coffee after the Fibonacci cards', () => {
         assertEqual(COFFEE_CARD, '☕');
         assertEqual(DECK_CARDS, ['1', '2', '3', '5', '8', '13', '?', '☕']);
+      });
+
+      test('reconnect backoff starts quickly and stays capped', () => {
+        assertEqual(RECONNECT_DELAYS, [2000, 4000, 8000, 15000]);
+        assertEqual(RECONNECT_ATTEMPT_TIMEOUT, 10000);
+        assertEqual(reconnectDelay(0), 2000);
+        assertEqual(reconnectDelay(3), 15000);
+        assertEqual(reconnectDelay(20), 15000);
+      });
+
+      test('reconnect success explains the fresh participant and lost vote', () => {
+        assertEqual(reconnectSuccessMessage({ revealed: false }),
+          'Rejoined as a new participant. Your previous vote was lost. You can vote again.');
+        assertEqual(reconnectSuccessMessage({ revealed: true }),
+          'Rejoined as a new participant. Your previous vote was lost. Voting is locked until the next round is reset.');
       });
 
       test('Coffee count is hidden before reveal and counts exact Coffee values after reveal', () => {
