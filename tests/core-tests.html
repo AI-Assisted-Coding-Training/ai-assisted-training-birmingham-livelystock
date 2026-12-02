@@ -52,12 +52,16 @@
       const source = new DOMParser().parseFromString(html, 'text/html').getElementById('core').textContent;
       return new Function(`${source}
         return { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
-                 numberDuplicateNames, buildSocketUrl, buildShareLink };`)();
+                 numberDuplicateNames, buildSocketUrl, buildShareLink,
+                 FIBONACCI_CARDS, summariseVoting, peopleForDisplay, voteErrorMessage,
+                 NO_VOTE, pickCard, rollBackVote, applyRoomState };`)();
     }
 
     loadCore().then(core => {
       const { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
-              numberDuplicateNames, buildSocketUrl, buildShareLink } = core;
+              numberDuplicateNames, buildSocketUrl, buildShareLink,
+              FIBONACCI_CARDS, summariseVoting, peopleForDisplay, voteErrorMessage,
+              NO_VOTE, pickCard, rollBackVote, applyRoomState } = core;
       const s = n => 'a'.repeat(n);
 
       test('generated room codes are valid and look like xxxx-xxxx', () => {
@@ -148,6 +152,82 @@
       test('share link keeps the page path and only carries the room', () => {
         assertEqual(buildShareLink('https://example.github.io/poker/?room=old&x=1#frag', 'xk29-4plm'),
           'https://example.github.io/poker/?room=xk29-4plm');
+      });
+
+      const room = (users, extra = {}) => ({ type: 'state', hostId: 'h', revealed: false, users, votes: null, ...extra });
+      const alice = (hasVoted) => ({ id: 'a', name: 'Alice', hasVoted });
+      const host = (hasVoted) => ({ id: 'h', name: 'Hana', hasVoted });
+
+      test('deck is the Fibonacci cards with ?', () => {
+        assertEqual(FIBONACCI_CARDS, ['1', '2', '3', '5', '8', '13', '?']);
+      });
+
+      test('vote count comes from hasVoted and includes the session leader', () => {
+        assertEqual(summariseVoting(room([])), { voted: 0, total: 0, locked: false });
+        assertEqual(summariseVoting(room([host(false), alice(false)])), { voted: 0, total: 2, locked: false });
+        assertEqual(summariseVoting(room([host(true), alice(false)])), { voted: 1, total: 2, locked: false });
+        assertEqual(summariseVoting(room([host(true), alice(true)])), { voted: 2, total: 2, locked: false });
+      });
+
+      test('vote count follows people leaving', () => {
+        assertEqual(summariseVoting(room([host(true)])), { voted: 1, total: 1, locked: false });
+      });
+
+      test('voting is locked once votes are revealed', () => {
+        assertEqual(summariseVoting(room([host(true)], { revealed: true, votes: { h: '5' } })).locked, true);
+      });
+
+      test('voted indicators map from hasVoted per person', () => {
+        const people = peopleForDisplay(room([host(true), alice(false)]), 'a');
+        assertEqual(people.map(p => [p.label, p.hasVoted, p.isLeader, p.isMe]),
+          [['Hana', true, true, false], ['Alice', false, false, true]]);
+      });
+
+      test('voted indicators carry no vote values', () => {
+        const people = peopleForDisplay(room([host(true)], { revealed: true, votes: { h: '8' } }), 'h');
+        assertEqual(JSON.stringify(people).includes('"8"'), false);
+      });
+
+      test('vote errors get friendly wording', () => {
+        assertEqual(voteErrorMessage('Voting is locked until reset'), "The votes have already been revealed, so your vote can't be changed now.");
+        assertEqual(voteErrorMessage('Rate limit exceeded'), 'Whoa, that was quick! Wait a moment, then pick your card again.');
+        assertEqual(voteErrorMessage('Internal error'), "Sorry, your vote couldn't be sent. Please pick your card again.");
+      });
+
+      test('picking a card selects it and remembers the previous one', () => {
+        const v1 = pickCard(NO_VOTE, '5');
+        assertEqual(v1, { selected: '5', previous: null });
+        assertEqual(pickCard(v1, '8'), { selected: '8', previous: '5' });
+        assertEqual(pickCard(v1, '5'), v1);
+      });
+
+      test('a vote error rolls back to the previous card', () => {
+        assertEqual(rollBackVote({ selected: '8', previous: '5' }), { selected: '5', previous: '5' });
+        assertEqual(rollBackVote({ selected: '5', previous: null }), { selected: null, previous: null });
+      });
+
+      test('unrelated room updates keep a pending pick', () => {
+        const v = pickCard(NO_VOTE, '3');
+        assertEqual(applyRoomState(v, room([alice(false)]), room([alice(false), host(false)]), 'a'), v);
+      });
+
+      test('changing a vote keeps the pick while hasVoted stays true', () => {
+        const v = pickCard(pickCard(NO_VOTE, '3'), '8');
+        assertEqual(applyRoomState(v, room([alice(true)]), room([alice(true)]), 'a'), v);
+      });
+
+      test('reveal sets my pick from the server record', () => {
+        const v = { selected: '8', previous: '5' };
+        assertEqual(applyRoomState(v, room([alice(true)]), room([alice(true)], { revealed: true, votes: { a: '5' } }), 'a'),
+          { selected: '5', previous: '5' });
+        assertEqual(applyRoomState(v, room([alice(false)]), room([alice(false)], { revealed: true, votes: {} }), 'a'),
+          { selected: null, previous: null });
+      });
+
+      test('a reset clears my pick', () => {
+        const v = { selected: '5', previous: '5' };
+        assertEqual(applyRoomState(v, room([alice(true)], { revealed: true, votes: { a: '5' } }), room([alice(false)]), 'a'), NO_VOTE);
+        assertEqual(applyRoomState(v, room([alice(true)]), room([alice(false)]), 'a'), NO_VOTE);
       });
 
       report();

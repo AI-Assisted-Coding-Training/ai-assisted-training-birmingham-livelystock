@@ -1,12 +1,12 @@
 ---
 name: review
 description: Independently review an implementation plan for a GitHub ticket against its acceptance criteria, AGENTS.md and the API contract, then return the issues found and a corrected plan. Use whenever a plan needs a review or critique before implementation, e.g. from the implement-ticket skill, or when the user asks to review, check or critique a plan.
-model: mistral-medium-latest
+model: claude-sonnet-5.5 - medium effort
 ---
 
 # Review
 
-Give a plan an independent critique before any code is written. This skill runs on a mid-range Mistral model (`mistral-medium-latest`, currently Mistral Medium 3.5) so the review comes from a different model to the one that wrote the plan.
+Give a plan an independent critique before any code is written. This skill runs on a different model (claude-sonnet-5.5, medium effort) so the review comes from a different model to the one that wrote the plan.
 
 ## Inputs
 
