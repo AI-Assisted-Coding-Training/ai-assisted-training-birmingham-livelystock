@@ -77,14 +77,9 @@ Once the user has answered, update the plan to reflect every answer and move on.
 
 ### 4. Review
 
-1. Review the updated plan against the ticket's acceptance criteria, `AGENTS.md` and the API contract. Use the `rubber-duck` agent for an independent critique, and check for:
-   - an acceptance criterion with no matching change or verification
-   - scope creep beyond the ticket
-   - a violation of the project constraints (framework, build step, backend change)
-   - usage of the API that does not match the contract
-   - missing edge cases such as errors, disconnects and empty states
-2. Fix any problem found and present the final plan in chat with the review findings.
-3. Ask the user to approve it with `ask_user`. If they request changes, revise the plan and review again. **Do not continue without approval.**
+1. Invoke the `review` skill on the updated plan. Pass it the plan, the ticket's goal and acceptance criteria, the Epic context and the grilling answers.
+2. Present the final plan it returns in chat, with the review findings and any open questions.
+3. Ask the user to approve it with `ask_user`. If they request changes, revise the plan and invoke the `review` skill again. **Do not continue without approval.**
 
 ### 5. Implement
 
