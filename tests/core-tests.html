@@ -55,7 +55,7 @@
                  numberDuplicateNames, buildSocketUrl, buildShareLink,
                  FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, RECONNECT_DELAYS, RECONNECT_ATTEMPT_TIMEOUT, reconnectDelay, reconnectSuccessMessage,
                  summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
-                 isRoomLeader, sortedVoteValues, namedVoteValues, roomErrorKind, revealErrorMessage,
+                 isRoomLeader, sortedVoteValues, namedVoteValues, canStartNewRound, roomErrorKind, revealErrorMessage, resetErrorMessage,
                  NO_VOTE, pickCard, rollBackVote, applyRoomState };`)();
     }
 
@@ -64,7 +64,7 @@
               numberDuplicateNames, buildSocketUrl, buildShareLink,
               FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, RECONNECT_DELAYS, RECONNECT_ATTEMPT_TIMEOUT, reconnectDelay, reconnectSuccessMessage,
               summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
-              isRoomLeader, sortedVoteValues, namedVoteValues, roomErrorKind, revealErrorMessage,
+              isRoomLeader, sortedVoteValues, namedVoteValues, canStartNewRound, roomErrorKind, revealErrorMessage, resetErrorMessage,
               NO_VOTE, pickCard, rollBackVote, applyRoomState } = core;
       const s = n => 'a'.repeat(n);
 
@@ -261,12 +261,32 @@
       });
 
       test('reveal refusals are distinct from vote and ambiguous errors', () => {
-        assertEqual(roomErrorKind('Only the host can reveal votes', true), 'reveal');
-        assertEqual(roomErrorKind('Votes are already revealed', false), 'reveal');
-        assertEqual(roomErrorKind('Invalid vote message', true), 'vote');
-        assertEqual(roomErrorKind('Rate limit exceeded', true), 'ambiguous');
-        assertEqual(roomErrorKind('Rate limit exceeded', false), 'vote');
+        assertEqual(roomErrorKind('Only the host can reveal votes', 'reset'), 'reveal');
+        assertEqual(roomErrorKind('Votes are already revealed', null), 'reveal');
+        assertEqual(roomErrorKind('Invalid vote message', 'reveal'), 'vote');
+        assertEqual(roomErrorKind('Rate limit exceeded', 'reveal'), 'ambiguous');
+        assertEqual(roomErrorKind('Rate limit exceeded', null), 'vote');
         assertEqual(revealErrorMessage('Only the host can reveal votes'), 'Only the session leader can reveal the votes.');
+      });
+
+      test('only the current leader can start a new round when there are votes or an empty reveal', () => {
+        const fresh = room([host(false), alice(false)]);
+        const voted = room([host(false), alice(true)]);
+        const emptyReveal = room([host(false), alice(false)], { revealed: true, votes: {} });
+        const promoted = { ...voted, hostId: 'a' };
+        assertEqual([canStartNewRound(fresh, 'h'), canStartNewRound(voted, 'h'),
+          canStartNewRound(voted, 'a'), canStartNewRound(emptyReveal, 'h'),
+          canStartNewRound(promoted, 'h'), canStartNewRound(promoted, 'a')],
+        [false, true, false, true, false, true]);
+      });
+
+      test('reset refusals are reported separately without guessing the action on a generic error', () => {
+        const refusals = ['Only the host can reset votes', 'Votes are already reset', 'Invalid reset message'];
+        assertEqual(refusals.map(message => roomErrorKind(message, 'reset')), ['reset', 'reset', 'reset']);
+        assertEqual(roomErrorKind(refusals[1], null), 'reset');
+        assertEqual(roomErrorKind('Rate limit exceeded', 'reset'), 'ambiguous');
+        assertEqual(resetErrorMessage(refusals[0]), 'Only the session leader can start a new round.');
+        assertEqual(resetErrorMessage(refusals[1]), 'The round is already clear. Pick a card to vote.');
       });
 
       test('picking a card selects it and remembers the previous one', () => {
