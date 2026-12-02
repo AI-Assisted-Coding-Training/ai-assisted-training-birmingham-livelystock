@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Planning Poker — core tests</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    .pass { color: #137a3f; }
+    .fail { color: #b00020; font-weight: 600; }
+    #summary { font-size: 1.2rem; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Planning Poker — core tests</h1>
+  <p>Serve the repository root (for example <code>python3 -m http.server</code>) and open <code>/tests/core-tests.html</code>.</p>
+  <p id="summary">Running…</p>
+  <ul id="results"></ul>
+
+  <script>
+    const results = [];
+
+    function test(name, fn) {
+      try {
+        fn();
+        results.push({ name, ok: true });
+      } catch (e) {
+        results.push({ name, ok: false, error: e.message });
+      }
+    }
+
+    function assertEqual(actual, expected, label = '') {
+      const a = JSON.stringify(actual);
+      const b = JSON.stringify(expected);
+      if (a !== b) throw new Error(`${label} expected ${b}, got ${a}`);
+    }
+
+    function report() {
+      const failed = results.filter(r => !r.ok).length;
+      const summary = document.getElementById('summary');
+      summary.textContent = `${results.length - failed} passed, ${failed} failed`;
+      summary.className = failed ? 'fail' : 'pass';
+      document.getElementById('results').replaceChildren(...results.map(r => {
+        const li = document.createElement('li');
+        li.className = r.ok ? 'pass' : 'fail';
+        li.textContent = `${r.ok ? '✔' : '✘'} ${r.name}${r.ok ? '' : ' — ' + r.error}`;
+        return li;
+      }));
+    }
+
+    async function loadCore() {
+      const html = await (await fetch('../index.html')).text();
+      const source = new DOMParser().parseFromString(html, 'text/html').getElementById('core').textContent;
+      return new Function(`${source}
+        return { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
+                 numberDuplicateNames, buildSocketUrl, buildShareLink };`)();
+    }
+
+    loadCore().then(core => {
+      const { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
+              numberDuplicateNames, buildSocketUrl, buildShareLink } = core;
+      const s = n => 'a'.repeat(n);
+
+      test('generated room codes are valid and look like xxxx-xxxx', () => {
+        for (let i = 0; i < 200; i++) {
+          const code = generateRoomCode();
+          assertEqual(/^[a-z0-9]{4}-[a-z0-9]{4}$/.test(code), true, code);
+          assertEqual(validateRoomCode(code).ok, true, code);
+        }
+      });
+
+      test('generated room codes differ between calls', () => {
+        assertEqual(new Set(Array.from({ length: 50 }, () => generateRoomCode())).size, 50);
+      });
+
+      test('room code validation accepts backend-valid codes', () => {
+        ['abcd', 'xk29-4plm', s(32), `${s(4)}-${s(4)}-${s(4)}`].forEach(code =>
+          assertEqual(validateRoomCode(code).ok, true, code));
+      });
+
+      test('room code validation rejects invalid codes', () => {
+        ['', 'abc', s(33), 'xk29--4plm', '-xk29', 'xk29-', 'xk29-4pl', 'XK29-4PLM', 'xk29 4plm', 'xk29_4plm', 'kéké'].forEach(code =>
+          assertEqual(validateRoomCode(code).ok, false, code));
+      });
+
+      test('room code validation rejects codes over 128 characters', () => {
+        const code = Array.from({ length: 26 }, () => s(4)).join('-');
+        assertEqual(code.length > 128, true);
+        assertEqual(validateRoomCode(code).ok, false);
+      });
+
+      test('blank room code has its own message', () => {
+        assertEqual(validateRoomCode('').message, 'Please enter a room code.');
+      });
+
+      test('typed room codes are trimmed and lowercased', () => {
+        assertEqual(normaliseRoomCode('  XK29-4PLM  '), 'xk29-4plm');
+      });
+
+      test('pasted room links give the room code', () => {
+        assertEqual(normaliseRoomCode('https://example.github.io/poker/?room=xk29-4plm'), 'xk29-4plm');
+        assertEqual(normaliseRoomCode('/poker/?room=AB12-cd34#top'), 'ab12-cd34');
+      });
+
+      test('names are trimmed and must be 1-32 characters', () => {
+        assertEqual(validateName('  Alice  '), { ok: true, name: 'Alice' });
+        assertEqual(validateName(s(1)).ok, true);
+        assertEqual(validateName(s(32)).ok, true);
+        assertEqual(validateName(`  ${s(32)}  `).ok, true);
+        assertEqual(validateName(s(33)).ok, false);
+      });
+
+      test('blank and too-long names give friendly messages', () => {
+        assertEqual(validateName('   ').message, 'Please enter your name so your team knows who you are.');
+        assertEqual(validateName(s(33)).message, 'Names can be up to 32 characters — please shorten yours.');
+      });
+
+      test('unique names are left as they are', () => {
+        const users = [{ id: '1', name: 'Alice' }, { id: '2', name: 'Bob' }];
+        assertEqual(numberDuplicateNames(users).map(u => u.label), ['Alice', 'Bob']);
+      });
+
+      test('repeated names are numbered in join order', () => {
+        const users = [
+          { id: '1', name: 'Alice' }, { id: '2', name: 'Bob' },
+          { id: '3', name: 'Alice' }, { id: '4', name: 'Alice' },
+        ];
+        assertEqual(numberDuplicateNames(users).map(u => u.label), ['Alice', 'Bob', 'Alice 2', 'Alice 3']);
+      });
+
+      test('numbering updates after someone leaves', () => {
+        const users = [{ id: '3', name: 'Alice' }, { id: '4', name: 'Alice' }];
+        assertEqual(numberDuplicateNames(users).map(u => u.label), ['Alice', 'Alice 2']);
+      });
+
+      test('numbering keeps the other user fields', () => {
+        assertEqual(numberDuplicateNames([{ id: '1', name: 'Al', hasVoted: true }]),
+          [{ id: '1', name: 'Al', hasVoted: true, label: 'Al' }]);
+      });
+
+      test('socket URL encodes reserved characters and Unicode', () => {
+        const url = new URL(buildSocketUrl('wss://host/ws', 'xk29-4plm', 'Alice & Bob=#1 🐴', 'fibonacci'));
+        assertEqual(url.searchParams.get('room'), 'xk29-4plm');
+        assertEqual(url.searchParams.get('name'), 'Alice & Bob=#1 🐴');
+        assertEqual(url.searchParams.get('deck'), 'fibonacci');
+        assertEqual(url.hash, '');
+      });
+
+      test('share link keeps the page path and only carries the room', () => {
+        assertEqual(buildShareLink('https://example.github.io/poker/?room=old&x=1#frag', 'xk29-4plm'),
+          'https://example.github.io/poker/?room=xk29-4plm');
+      });
+
+      report();
+    }).catch(e => {
+      document.getElementById('summary').textContent = `Could not load index.html: ${e.message}`;
+      document.getElementById('summary').className = 'fail';
+    });
+  </script>
+</body>
+</html>

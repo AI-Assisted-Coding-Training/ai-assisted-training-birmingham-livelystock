@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Planning Poker — coming soon</title>
+  <title>Planning Poker</title>
   <style>
     :root {
       --bg: #0f1020;
@@ -12,8 +12,11 @@
       --accent-2: #00d4ff;
       --text: #eef0ff;
       --muted: #9aa0c7;
+      --danger: #ff6b8b;
+      --ok: #4ee0a0;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       min-height: 100vh;
@@ -27,70 +30,121 @@
         radial-gradient(circle at 80% 80%, rgba(0, 212, 255, .2), transparent 45%),
         var(--bg);
     }
-    main { text-align: center; max-width: 40rem; }
+    main { width: 100%; max-width: 30rem; text-align: center; }
     h1 {
-      font-size: clamp(2rem, 6vw, 3.5rem);
-      margin: 2rem 0 .5rem;
+      font-size: clamp(2rem, 6vw, 3rem);
+      margin: .5rem 0;
       background: linear-gradient(90deg, var(--accent), var(--accent-2));
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
+    h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
     p { color: var(--muted); line-height: 1.6; margin: .5rem 0; }
-    .badge {
-      display: inline-block;
-      margin-top: 1.5rem;
-      padding: .4rem 1rem;
-      border: 1px solid var(--accent);
-      border-radius: 999px;
-      font-size: .85rem;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-      animation: pulse 2s ease-in-out infinite;
-    }
     .horse {
-      width: 8rem;
+      width: 6rem;
       height: auto;
-      margin-bottom: 1.5rem;
       filter: drop-shadow(0 0 22px rgba(124, 92, 255, .55));
       animation: float 4s ease-in-out infinite;
     }
-    .hand {
-      display: flex;
-      justify-content: center;
-      height: 11rem;
-      margin-top: 1rem;
-    }
-    .card {
-      width: 6rem;
-      height: 9rem;
-      margin: 0 -.9rem;
-      display: grid;
-      place-items: center;
-      font-size: 2.2rem;
-      font-weight: 700;
-      border-radius: .9rem;
+    .panel {
+      margin-top: 1.5rem;
+      padding: 1.5rem;
+      text-align: left;
+      border-radius: 1rem;
       background: linear-gradient(160deg, var(--card), #262a55);
-      border: 2px solid rgba(255, 255, 255, .12);
+      border: 1px solid rgba(255, 255, 255, .12);
       box-shadow: 0 10px 25px rgba(0, 0, 0, .45);
+    }
+    .field { margin-bottom: 1.25rem; }
+    label { display: block; font-weight: 600; margin-bottom: .4rem; }
+    input {
+      width: 100%;
+      padding: .7rem .8rem;
+      font: inherit;
       color: var(--text);
-      font-family: inherit;
-      transform: rotate(calc((var(--i) - 3) * 7deg));
-      transition: transform .25s ease, border-color .25s ease;
-      animation: float 4s ease-in-out infinite;
-      animation-delay: calc(var(--i) * -.6s);
+      background: var(--bg);
+      border: 1px solid rgba(255, 255, 255, .2);
+      border-radius: .6rem;
+    }
+    input:focus { outline: 2px solid var(--accent-2); outline-offset: 1px; }
+    input[aria-invalid="true"] { border-color: var(--danger); }
+    .hint { font-size: .85rem; margin: .3rem 0 0; }
+    .field-error { color: var(--danger); font-size: .9rem; margin: .4rem 0 0; min-height: 0; }
+    .row { display: flex; gap: .5rem; }
+    .row input { flex: 1; min-width: 0; }
+    button {
+      padding: .7rem 1.1rem;
+      font: inherit;
+      font-weight: 600;
+      color: var(--text);
+      background: linear-gradient(90deg, var(--accent), #5a7dff);
+      border: 0;
+      border-radius: .6rem;
       cursor: pointer;
     }
-    .card:hover, .card.picked {
-      transform: translateY(-1.5rem) rotate(0deg) scale(1.1);
-      border-color: var(--accent-2);
-      z-index: 1;
+    button.secondary { background: transparent; border: 1px solid var(--accent); }
+    button.link {
+      padding: 0;
+      background: none;
+      color: var(--accent-2);
+      text-decoration: underline;
+      font-weight: 400;
     }
-    #picked { min-height: 1.6rem; color: var(--accent-2); }
-    @keyframes float { 50% { margin-top: -.6rem; } }
-    @keyframes pulse { 50% { box-shadow: 0 0 18px rgba(124, 92, 255, .7); } }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    button:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+    .full { width: 100%; }
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: .75rem;
+      margin: 1.25rem 0;
+      color: var(--muted);
+      font-size: .85rem;
+    }
+    .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid rgba(255, 255, 255, .15); }
+    .notice {
+      padding: .75rem 1rem;
+      margin: 0 0 1rem;
+      border-radius: .6rem;
+      line-height: 1.5;
+    }
+    .notice.error { color: var(--text); background: rgba(255, 107, 139, .15); border: 1px solid var(--danger); }
+    .notice.info { color: var(--text); background: rgba(0, 212, 255, .1); border: 1px solid var(--accent-2); }
+    .leader-note { color: var(--text); background: rgba(124, 92, 255, .2); border: 1px solid var(--accent); }
+    .people { list-style: none; margin: 0; padding: 0; }
+    .people li {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      padding: .6rem .2rem;
+      border-bottom: 1px solid rgba(255, 255, 255, .08);
+    }
+    .people li:last-child { border-bottom: 0; }
+    .people.stale { opacity: .5; }
+    .you { color: var(--muted); font-size: .85rem; }
+    .badge {
+      margin-left: auto;
+      padding: .15rem .6rem;
+      font-size: .75rem;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      border: 1px solid var(--accent);
+      border-radius: 999px;
+    }
+    #copy-status { min-height: 1.4rem; font-size: .9rem; }
+    #copy-status.ok { color: var(--ok); }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    @keyframes float { 50% { transform: translateY(-.6rem); } }
     @media (prefers-reduced-motion: reduce) {
-      .card, .badge, .horse { animation: none; }
+      .horse { animation: none; }
     }
   </style>
 </head>
@@ -109,31 +163,334 @@
       <circle cx="114" cy="68" r="2" fill="#fff"/>
       <ellipse cx="172" cy="166" rx="4" ry="6" fill="#0f1020" opacity=".6" transform="rotate(-20 172 166)"/>
     </svg>
-    <div class="hand" id="hand" aria-label="Sample planning poker cards"></div>
     <h1>Planning Poker</h1>
-    <p>Join a room, vote privately, reveal together and agree on an estimate.</p>
-    <p id="picked" aria-live="polite">Pick a card to try your luck.</p>
-    <span class="badge">🚧 Coming soon</span>
+
+    <section id="join-screen" class="panel" aria-labelledby="join-heading">
+      <h2 id="join-heading">Join the herd</h2>
+      <div id="join-notice" class="notice error" role="alert" hidden></div>
+      <form id="join-form" novalidate>
+        <div class="field">
+          <label for="name">Your name</label>
+          <input id="name" name="name" autocomplete="nickname" aria-describedby="name-error">
+          <p id="name-error" class="field-error" aria-live="polite"></p>
+        </div>
+
+        <div id="join-shared">
+          <p>You're joining room <strong id="shared-code"></strong>.</p>
+          <button type="submit" id="join-shared-button" class="full">Join room</button>
+          <p class="hint"><button type="button" id="start-new" class="link">Create a new room instead</button></p>
+        </div>
+
+        <div id="join-choice">
+          <button type="button" id="create-button" class="full">Create a new room</button>
+          <div class="divider">or join an existing room</div>
+          <div class="field">
+            <label for="room-code">Room code</label>
+            <div class="row">
+              <input id="room-code" name="room-code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. xk29-4plm" aria-describedby="room-code-hint room-code-error">
+              <button type="submit" id="join-code-button" class="secondary">Join</button>
+            </div>
+            <p id="room-code-hint" class="hint">You can also paste the full room link.</p>
+            <p id="room-code-error" class="field-error" aria-live="polite"></p>
+          </div>
+        </div>
+      </form>
+      <p id="connecting" class="notice info" role="status" hidden>Connecting… the server may take a few seconds to wake up.</p>
+    </section>
+
+    <section id="room-screen" class="panel" aria-labelledby="room-heading" hidden>
+      <h2 id="room-heading">Room <span id="room-code-label"></span></h2>
+      <div id="room-notice" class="notice error" role="alert" hidden></div>
+      <div id="disconnected" class="notice error" role="alert" hidden>
+        <p>You've been disconnected from the room, so this list is no longer up to date.</p>
+        <button type="button" id="join-again">Join again</button>
+      </div>
+      <p id="leader-note" class="notice leader-note" hidden>👑 You are the session leader of this room.</p>
+
+      <div class="field">
+        <label for="share-link">Share this link with your team</label>
+        <div class="row">
+          <input id="share-link" readonly>
+          <button type="button" id="copy-button" class="secondary">Copy</button>
+        </div>
+        <p id="copy-status" aria-live="polite"></p>
+      </div>
+
+      <h2 id="people-heading">People in the room (<span id="people-count">0</span>)</h2>
+      <ul id="people" class="people" aria-labelledby="people-heading" aria-live="polite"></ul>
+    </section>
   </main>
 
-  <script>
-    const values = ['1', '2', '3', '5', '8', '13', '?'];
-    const hand = document.getElementById('hand');
-    const picked = document.getElementById('picked');
+  <script id="core">
+    const BACKEND_URL = 'wss://planning-poker-backend-ymq7.onrender.com/ws';
+    const DECK = 'fibonacci';
+    const NAME_MAX_LENGTH = 32;
+    const ROOM_CODE_MAX_LENGTH = 128;
+    const ROOM_CODE_PATTERN = /^[a-z0-9]{4,32}(-[a-z0-9]{4,32})*$/;
+    const ROOM_CODE_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
-    values.forEach((value, i) => {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'card';
-      card.style.setProperty('--i', i);
-      card.textContent = value;
-      card.addEventListener('click', () => {
-        hand.querySelectorAll('.card').forEach(c => c.classList.remove('picked'));
-        card.classList.add('picked');
-        picked.textContent = value === '?' ? 'You need more information.' : `You estimated ${value}.`;
+    function generateRoomCode(randomBytes = n => crypto.getRandomValues(new Uint8Array(n))) {
+      const bytes = randomBytes(8);
+      let code = '';
+      for (let i = 0; i < 8; i++) {
+        if (i === 4) code += '-';
+        code += ROOM_CODE_ALPHABET[bytes[i] % ROOM_CODE_ALPHABET.length];
+      }
+      return code;
+    }
+
+    // Accepts a typed code or a pasted room link and returns the bare code.
+    function normaliseRoomCode(input) {
+      const text = String(input ?? '').trim();
+      if (/[?/]/.test(text)) {
+        try {
+          const room = new URL(text, 'https://example.invalid/').searchParams.get('room');
+          if (room !== null) return room.trim().toLowerCase();
+        } catch (e) { /* fall through to treat it as a plain code */ }
+      }
+      return text.toLowerCase();
+    }
+
+    function validateRoomCode(code) {
+      if (!code) return { ok: false, message: 'Please enter a room code.' };
+      if (code.length > ROOM_CODE_MAX_LENGTH || !ROOM_CODE_PATTERN.test(code)) {
+        return { ok: false, message: "That room code doesn't look right. Codes look like xk29-4plm — please check it and try again." };
+      }
+      return { ok: true };
+    }
+
+    function validateName(input) {
+      const name = String(input ?? '').trim();
+      if (!name) return { ok: false, name, message: 'Please enter your name so your team knows who you are.' };
+      if (name.length > NAME_MAX_LENGTH) {
+        return { ok: false, name, message: `Names can be up to ${NAME_MAX_LENGTH} characters — please shorten yours.` };
+      }
+      return { ok: true, name };
+    }
+
+    // Repeated names get a number after them, in the order people joined.
+    function numberDuplicateNames(users) {
+      const seen = new Map();
+      return users.map(u => {
+        const n = (seen.get(u.name) || 0) + 1;
+        seen.set(u.name, n);
+        const label = n > 1 ? `${u.name} ${n}` : u.name;
+        return { ...u, label };
       });
-      hand.appendChild(card);
+    }
+
+    function buildSocketUrl(base, room, name, deck) {
+      const url = new URL(base);
+      url.searchParams.set('room', room);
+      url.searchParams.set('name', name);
+      if (deck) url.searchParams.set('deck', deck);
+      return url.toString();
+    }
+
+    function buildShareLink(pageHref, room) {
+      const url = new URL(pageHref);
+      url.search = '';
+      url.hash = '';
+      url.searchParams.set('room', room);
+      return url.toString();
+    }
+  </script>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const el = {
+      joinScreen: $('join-screen'), roomScreen: $('room-screen'),
+      joinForm: $('join-form'), joinNotice: $('join-notice'), connecting: $('connecting'),
+      name: $('name'), nameError: $('name-error'),
+      joinShared: $('join-shared'), sharedCode: $('shared-code'), startNew: $('start-new'),
+      joinChoice: $('join-choice'), createButton: $('create-button'),
+      roomCode: $('room-code'), roomCodeError: $('room-code-error'), joinCodeButton: $('join-code-button'),
+      roomCodeLabel: $('room-code-label'), roomNotice: $('room-notice'),
+      disconnected: $('disconnected'), joinAgain: $('join-again'),
+      leaderNote: $('leader-note'), shareLink: $('share-link'),
+      copyButton: $('copy-button'), copyStatus: $('copy-status'),
+      people: $('people'), peopleCount: $('people-count'),
+    };
+
+    let socket = null;
+    let session = null; // { room, name, me, joined }
+
+    function roomFromAddress() {
+      const room = new URLSearchParams(location.search).get('room');
+      if (room === null) return null;
+      const code = normaliseRoomCode(room);
+      return validateRoomCode(code).ok ? code : null;
+    }
+
+    function setFieldError(input, errorEl, message) {
+      errorEl.textContent = message || '';
+      input.setAttribute('aria-invalid', message ? 'true' : 'false');
+    }
+
+    function showNotice(target, message) {
+      target.textContent = message || '';
+      target.hidden = !message;
+    }
+
+    function setBusy(busy) {
+      el.connecting.hidden = !busy;
+      el.joinForm.querySelectorAll('button, input').forEach(c => { c.disabled = busy; });
+    }
+
+    function showJoinScreen() {
+      const room = roomFromAddress();
+      el.joinShared.hidden = !room;
+      el.joinChoice.hidden = !!room;
+      el.sharedCode.textContent = room || '';
+      if (new URLSearchParams(location.search).has('room') && !room) {
+        showNotice(el.joinNotice, "The room code in this link doesn't look right. Check the link with whoever shared it, or create a new room.");
+      }
+      el.roomScreen.hidden = true;
+      el.joinScreen.hidden = false;
+      setBusy(false);
+      el.name.focus();
+    }
+
+    function attemptJoin(mode) {
+      showNotice(el.joinNotice, '');
+      setFieldError(el.name, el.nameError, '');
+      setFieldError(el.roomCode, el.roomCodeError, '');
+
+      const nameCheck = validateName(el.name.value);
+      if (!nameCheck.ok) {
+        setFieldError(el.name, el.nameError, nameCheck.message);
+        el.name.focus();
+        return;
+      }
+
+      let room;
+      if (mode === 'create') {
+        room = generateRoomCode();
+      } else if (mode === 'shared') {
+        room = roomFromAddress();
+      } else {
+        room = normaliseRoomCode(el.roomCode.value);
+        const codeCheck = validateRoomCode(room);
+        if (!codeCheck.ok) {
+          setFieldError(el.roomCode, el.roomCodeError, codeCheck.message);
+          el.roomCode.focus();
+          return;
+        }
+      }
+      connect(room, nameCheck.name);
+    }
+
+    function connect(room, name) {
+      if (socket) socket.close();
+      setBusy(true);
+      session = { room, name, me: null, joined: false };
+      const ws = new WebSocket(buildSocketUrl(BACKEND_URL, room, name, DECK));
+      socket = ws;
+
+      ws.addEventListener('message', event => {
+        if (ws !== socket) return;
+        let msg;
+        try { msg = JSON.parse(event.data); } catch (e) { return; }
+        if (msg.type === 'welcome') {
+          session.me = msg.userId;
+        } else if (msg.type === 'state') {
+          if (!session.joined) enterRoom();
+          renderRoom(msg);
+        } else if (msg.type === 'error') {
+          showNotice(session.joined ? el.roomNotice : el.joinNotice, msg.message);
+        }
+      });
+
+      ws.addEventListener('close', () => {
+        if (ws !== socket) return;
+        socket = null;
+        if (session.joined) {
+          el.disconnected.hidden = false;
+          el.people.classList.add('stale');
+          el.joinAgain.focus();
+        } else {
+          setBusy(false);
+          showNotice(el.joinNotice, "We couldn't get you into this room. It may be full (50 people max) or the server may be waking up — please try again in a moment.");
+        }
+      });
+    }
+
+    function enterRoom() {
+      session.joined = true;
+      const link = buildShareLink(location.href, session.room);
+      history.replaceState(null, '', link);
+      el.roomCodeLabel.textContent = session.room;
+      el.shareLink.value = link;
+      el.copyStatus.textContent = '';
+      el.copyStatus.className = '';
+      showNotice(el.roomNotice, '');
+      el.disconnected.hidden = true;
+      el.people.classList.remove('stale');
+      el.joinScreen.hidden = true;
+      el.roomScreen.hidden = false;
+      setBusy(false);
+    }
+
+    function renderRoom(state) {
+      el.leaderNote.hidden = state.hostId !== session.me;
+      const people = numberDuplicateNames(state.users || []);
+      el.peopleCount.textContent = people.length;
+      el.people.replaceChildren(...people.map(person => {
+        const li = document.createElement('li');
+        const name = document.createElement('span');
+        name.textContent = person.label;
+        li.append(name);
+        if (person.id === session.me) {
+          const you = document.createElement('span');
+          you.className = 'you';
+          you.textContent = '(you)';
+          li.append(you);
+        }
+        if (person.id === state.hostId) {
+          const badge = document.createElement('span');
+          badge.className = 'badge';
+          badge.textContent = '👑 Session leader';
+          li.append(badge);
+        }
+        return li;
+      }));
+    }
+
+    async function copyLink() {
+      el.copyStatus.className = '';
+      try {
+        if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+        await navigator.clipboard.writeText(el.shareLink.value);
+        el.copyStatus.className = 'ok';
+        el.copyStatus.textContent = 'Copied! Send it to your team.';
+      } catch (e) {
+        el.shareLink.select();
+        el.copyStatus.textContent = "Couldn't copy automatically — the link is selected, so copy it manually.";
+      }
+    }
+
+    el.joinForm.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!el.joinShared.hidden) return attemptJoin('shared');
+      // Pressing Enter with no room code typed means "create a room".
+      const typedCode = el.roomCode.value.trim();
+      attemptJoin(!typedCode && event.submitter !== el.joinCodeButton ? 'create' : 'code');
     });
+    el.createButton.addEventListener('click', () => attemptJoin('create'));
+    el.startNew.addEventListener('click', () => {
+      history.replaceState(null, '', location.pathname);
+      showNotice(el.joinNotice, '');
+      showJoinScreen();
+    });
+    el.joinAgain.addEventListener('click', () => {
+      el.name.value = session ? session.name : '';
+      showNotice(el.joinNotice, '');
+      showJoinScreen();
+    });
+    el.copyButton.addEventListener('click', copyLink);
+    el.shareLink.addEventListener('focus', () => el.shareLink.select());
+
+    showJoinScreen();
   </script>
 </body>
 </html>
