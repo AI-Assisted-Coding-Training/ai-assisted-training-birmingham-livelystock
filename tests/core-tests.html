@@ -53,7 +53,7 @@
       return new Function(`${source}
         return { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
                  numberDuplicateNames, buildSocketUrl, buildShareLink,
-                 FIBONACCI_CARDS, summariseVoting, peopleForDisplay, voteErrorMessage,
+                 FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
                  isRoomLeader, sortedVoteValues, roomErrorKind, revealErrorMessage,
                  NO_VOTE, pickCard, rollBackVote, applyRoomState };`)();
     }
@@ -61,7 +61,7 @@
     loadCore().then(core => {
       const { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
               numberDuplicateNames, buildSocketUrl, buildShareLink,
-              FIBONACCI_CARDS, summariseVoting, peopleForDisplay, voteErrorMessage,
+              FIBONACCI_CARDS, DECK_CARDS, COFFEE_CARD, summariseVoting, countCoffeeVotes, peopleForDisplay, voteErrorMessage,
               isRoomLeader, sortedVoteValues, roomErrorKind, revealErrorMessage,
               NO_VOTE, pickCard, rollBackVote, applyRoomState } = core;
       const s = n => 'a'.repeat(n);
@@ -164,6 +164,24 @@
         assertEqual(FIBONACCI_CARDS, ['1', '2', '3', '5', '8', '13', '?']);
       });
 
+      test('deck includes Coffee after the Fibonacci cards', () => {
+        assertEqual(COFFEE_CARD, '☕');
+        assertEqual(DECK_CARDS, ['1', '2', '3', '5', '8', '13', '?', '☕']);
+      });
+
+      test('Coffee count is hidden before reveal and counts exact Coffee values after reveal', () => {
+        const unrevealed = room([host(true), alice(true)]);
+        assertEqual(countCoffeeVotes(unrevealed), 0);
+        assertEqual(countCoffeeVotes(room([host(true), alice(true)], {
+          revealed: true,
+          votes: { h: '☕', a: '☕' },
+        })), 2);
+        assertEqual(countCoffeeVotes(room([host(true), alice(true)], {
+          revealed: true,
+          votes: { h: '5', a: '?' },
+        })), 0);
+      });
+
       test('vote count comes from hasVoted and includes the session leader', () => {
         assertEqual(summariseVoting(room([])), { voted: 0, total: 0, locked: false });
         assertEqual(summariseVoting(room([host(false), alice(false)])), { voted: 0, total: 2, locked: false });
@@ -224,6 +242,12 @@
         assertEqual(v1, { selected: '5', previous: null });
         assertEqual(pickCard(v1, '8'), { selected: '8', previous: '5' });
         assertEqual(pickCard(v1, '5'), v1);
+      });
+
+      test('Coffee can replace a number and a number can replace Coffee', () => {
+        const coffee = pickCard(pickCard(NO_VOTE, '5'), COFFEE_CARD);
+        assertEqual(coffee, { selected: '☕', previous: '5' });
+        assertEqual(pickCard(coffee, '8'), { selected: '8', previous: '☕' });
       });
 
       test('a vote error rolls back to the previous card', () => {
