@@ -121,7 +121,7 @@
       border-bottom: 1px solid rgba(255, 255, 255, .08);
     }
     .people li:last-child { border-bottom: 0; }
-    .people.stale { opacity: .5; }
+    .stale { opacity: .5; }
     .you { color: var(--muted); font-size: .85rem; }
     .badge {
       margin-left: auto;
@@ -167,6 +167,23 @@
     }
     .coffee-summary .coffee-icon { font-size: 1.5rem; }
     #vote-count { color: var(--text); margin-bottom: 1.25rem; }
+    #reveal-votes, #vote-results { margin-bottom: 1.25rem; }
+    #revealed-values {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .6rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    #revealed-values li {
+      min-width: 2rem;
+      padding: .5rem;
+      text-align: center;
+      overflow-wrap: anywhere;
+      border: 1px solid var(--accent);
+      border-radius: .6rem;
+    }
     #copy-status { min-height: 1.4rem; font-size: .9rem; }
     #copy-status.ok { color: var(--ok); }
     .sr-only {
@@ -237,7 +254,7 @@
       <h2 id="room-heading">Room <span id="room-code-label"></span></h2>
       <div id="room-notice" class="notice error" role="alert" hidden></div>
       <div id="disconnected" class="notice error" role="alert" hidden>
-        <p>You've been disconnected from the room, so this list is no longer up to date.</p>
+        <p>You've been disconnected from the room, so the information below is no longer up to date.</p>
         <button type="button" id="join-again">Join again</button>
       </div>
       <p id="leader-note" class="notice leader-note" hidden>👑 You are the session leader of this room.</p>
@@ -254,6 +271,14 @@
       <h2 id="cards-heading">Pick your card</h2>
       <div id="cards" class="cards" role="group" aria-labelledby="cards-heading"></div>
       <p id="vote-count" aria-live="polite">Votes: 0 of 0</p>
+      <button type="button" id="reveal-votes" hidden>Reveal votes</button>
+      <div aria-live="polite">
+        <section id="vote-results" aria-labelledby="results-heading" hidden>
+          <h2 id="results-heading">Revealed votes</h2>
+          <p id="results-message" hidden></p>
+          <ul id="revealed-values"></ul>
+        </section>
+      </div>
       <p id="coffee-summary" class="coffee-summary" aria-live="polite" hidden></p>
 
       <h2 id="people-heading">People in the room (<span id="people-count">0</span>)</h2>
@@ -374,6 +399,44 @@
       return "Sorry, your vote couldn't be sent. Please pick your card again.";
     }
 
+    function isRoomLeader(state, me) {
+      return !!(me && state && state.hostId === me);
+    }
+
+    function sortedVoteValues(votes) {
+      const integer = /^\d+$/;
+      return Object.values(votes).sort((a, b) => {
+        const aIsNumber = integer.test(a);
+        const bIsNumber = integer.test(b);
+        if (aIsNumber !== bIsNumber) return aIsNumber ? -1 : 1;
+        if (aIsNumber) {
+          const x = BigInt(a), y = BigInt(b);
+          if (x !== y) return x < y ? -1 : 1;
+        }
+        return a < b ? -1 : a > b ? 1 : 0;
+      });
+    }
+
+    function roomErrorKind(message, revealPending) {
+      switch (message) {
+        case 'Only the host can reveal votes':
+        case 'Votes are already revealed':
+        case 'Invalid reveal message':
+          return 'reveal';
+        case 'Voting is locked until reset':
+        case 'Invalid vote message':
+          return 'vote';
+        default:
+          return revealPending ? 'ambiguous' : 'vote';
+      }
+    }
+
+    function revealErrorMessage(message) {
+      if (message === 'Only the host can reveal votes') return 'Only the session leader can reveal the votes.';
+      if (message === 'Votes are already revealed') return 'The votes have already been revealed.';
+      return "Sorry, the votes couldn't be revealed. Please try again.";
+    }
+
     // Local record of my own pick: the back end withholds vote values until the reveal
     // and does not acknowledge individual votes, so rollback is best effort.
     const NO_VOTE = Object.freeze({ selected: null, previous: null });
@@ -414,10 +477,12 @@
       copyButton: $('copy-button'), copyStatus: $('copy-status'),
       people: $('people'), peopleCount: $('people-count'),
       cards: $('cards'), voteCount: $('vote-count'), coffeeSummary: $('coffee-summary'),
+      revealVotes: $('reveal-votes'), voteResults: $('vote-results'),
+      resultsMessage: $('results-message'), revealedValues: $('revealed-values'),
     };
 
     let socket = null;
-    let session = null; // { room, name, me, joined, vote, lastState }
+    let session = null;
 
     const cardButtons = DECK_CARDS.map(card => {
       const button = document.createElement('button');
@@ -501,7 +566,7 @@
     function connect(room, name) {
       if (socket) socket.close();
       setBusy(true);
-      session = { room, name, me: null, joined: false, vote: NO_VOTE, lastState: null };
+      session = { room, name, me: null, joined: false, vote: NO_VOTE, lastState: null, revealPending: false };
       const ws = new WebSocket(buildSocketUrl(BACKEND_URL, room, name, DECK));
       socket = ws;
 
@@ -513,16 +578,14 @@
           session.me = msg.userId;
         } else if (msg.type === 'state') {
           if (!session.joined) enterRoom();
-          if (session.lastState && session.lastState.revealed && !msg.revealed) showNotice(el.roomNotice, '');
+          if (session.lastState && session.lastState.revealed !== msg.revealed) showNotice(el.roomNotice, '');
+          if (msg.revealed || !isRoomLeader(msg, session.me)) session.revealPending = false;
           session.vote = applyRoomState(session.vote, session.lastState, msg, session.me);
           session.lastState = msg;
           renderRoom(msg);
         } else if (msg.type === 'error') {
           if (session.joined) {
-            // Votes are the only messages sent from the room, so any error here is about a vote.
-            session.vote = rollBackVote(session.vote);
-            showNotice(el.roomNotice, voteErrorMessage(msg.message));
-            renderCards();
+            handleRoomError(msg.message);
           } else {
             showNotice(el.joinNotice, msg.message);
           }
@@ -533,9 +596,11 @@
         if (ws !== socket) return;
         socket = null;
         if (session.joined) {
+          session.revealPending = false;
           el.disconnected.hidden = false;
           el.people.classList.add('stale');
-          renderCards();
+          el.voteResults.classList.add('stale');
+          renderVotingControls();
           el.joinAgain.focus();
         } else {
           setBusy(false);
@@ -555,15 +620,18 @@
       showNotice(el.roomNotice, '');
       el.disconnected.hidden = true;
       el.people.classList.remove('stale');
+      el.voteResults.classList.remove('stale');
       el.joinScreen.hidden = true;
       el.roomScreen.hidden = false;
       setBusy(false);
     }
 
     function renderRoom(state) {
-      el.leaderNote.hidden = state.hostId !== session.me;
+      el.leaderNote.hidden = !isRoomLeader(state, session.me);
       const { voted, total } = summariseVoting(state);
       el.voteCount.textContent = `Votes: ${voted} of ${total}`;
+      renderVotingControls();
+      renderResults(state);
       if (state.revealed) {
         const coffeeCount = countCoffeeVotes(state);
         el.coffeeSummary.hidden = false;
@@ -579,7 +647,6 @@
         el.coffeeSummary.hidden = true;
         el.coffeeSummary.replaceChildren();
       }
-      renderCards();
       const people = peopleForDisplay(state, session.me);
       el.peopleCount.textContent = people.length;
       el.people.replaceChildren(...people.map(person => {
@@ -599,19 +666,49 @@
           badge.textContent = '👑 Session leader';
           li.append(badge);
         }
-        if (person.hasVoted) {
+        if (person.hasVoted || state.revealed) {
           const badge = document.createElement('span');
-          badge.className = 'badge voted';
-          badge.textContent = '✓ Voted';
+          badge.className = person.hasVoted ? 'badge voted' : 'badge';
+          badge.textContent = person.hasVoted ? '✓ Voted' : 'No vote';
           li.append(badge);
         }
         return li;
       }));
     }
 
+    function renderResults(state) {
+      el.voteResults.hidden = !state.revealed;
+      if (!state.revealed) {
+        el.revealedValues.replaceChildren();
+        return;
+      }
+      const hasVoteMap = state.votes && typeof state.votes === 'object' && !Array.isArray(state.votes);
+      const values = hasVoteMap ? sortedVoteValues(state.votes) : [];
+      el.revealedValues.replaceChildren(...values.map(value => {
+        const item = document.createElement('li');
+        item.textContent = value;
+        return item;
+      }));
+      showNotice(el.resultsMessage, !hasVoteMap ? 'The revealed votes are unavailable.' :
+        values.length === 0 ? 'No votes were cast.' : '');
+    }
+
+    function roomConnected() {
+      return !!(socket && socket.readyState === WebSocket.OPEN && session && session.joined && session.lastState);
+    }
+
     function canVote() {
-      return !!(socket && socket.readyState === WebSocket.OPEN && session && session.joined &&
-        session.lastState && !summariseVoting(session.lastState).locked);
+      return roomConnected() && !session.lastState.revealed && !session.revealPending;
+    }
+
+    function canReveal() {
+      return canVote() && isRoomLeader(session.lastState, session.me);
+    }
+
+    function renderVotingControls() {
+      renderCards();
+      el.revealVotes.hidden = !roomConnected() || !isRoomLeader(session.lastState, session.me);
+      el.revealVotes.disabled = !canReveal();
     }
 
     function renderCards() {
@@ -640,6 +737,38 @@
       session.vote = pickCard(session.vote, card);
       showNotice(el.roomNotice, '');
       renderCards();
+    }
+
+    function revealVotes() {
+      if (!canReveal()) {
+        if (!roomConnected()) showNotice(el.roomNotice, "You're not connected. Join again to reveal the votes.");
+        return;
+      }
+      try {
+        socket.send(JSON.stringify({ type: 'reveal' }));
+      } catch (e) {
+        showNotice(el.roomNotice, revealErrorMessage());
+        return;
+      }
+      session.revealPending = true;
+      showNotice(el.roomNotice, '');
+      renderVotingControls();
+    }
+
+    function handleRoomError(message) {
+      const kind = roomErrorKind(message, session.revealPending);
+      if (kind === 'vote') {
+        if (!session.lastState.revealed) session.vote = rollBackVote(session.vote);
+        showNotice(el.roomNotice, voteErrorMessage(message));
+      } else {
+        session.revealPending = false;
+        if (kind === 'ambiguous') {
+          showNotice(el.roomNotice, "The room couldn't process an action. Check the room and try again.");
+        } else if (message !== 'Votes are already revealed' || !session.lastState.revealed) {
+          showNotice(el.roomNotice, revealErrorMessage(message));
+        }
+      }
+      renderVotingControls();
     }
 
     async function copyLink() {
@@ -674,6 +803,7 @@
       showJoinScreen();
     });
     el.copyButton.addEventListener('click', copyLink);
+    el.revealVotes.addEventListener('click', revealVotes);
     el.shareLink.addEventListener('focus', () => el.shareLink.select());
 
     showJoinScreen();
