@@ -121,7 +121,7 @@
       border-bottom: 1px solid rgba(255, 255, 255, .08);
     }
     .people li:last-child { border-bottom: 0; }
-    .people.stale { opacity: .5; }
+    .stale { opacity: .5; }
     .you { color: var(--muted); font-size: .85rem; }
     .badge {
       margin-left: auto;
@@ -167,6 +167,23 @@
     }
     .coffee-summary .coffee-icon { font-size: 1.5rem; }
     #vote-count { color: var(--text); margin-bottom: 1.25rem; }
+    #reveal-votes, #vote-results { margin-bottom: 1.25rem; }
+    #revealed-values {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .6rem;
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    #revealed-values li {
+      min-width: 2rem;
+      padding: .5rem;
+      text-align: center;
+      overflow-wrap: anywhere;
+      border: 1px solid var(--accent);
+      border-radius: .6rem;
+    }
     #copy-status { min-height: 1.4rem; font-size: .9rem; }
     #copy-status.ok { color: var(--ok); }
     .sr-only {
@@ -314,8 +331,9 @@
       <h2 id="room-heading">Room <span id="room-code-label"></span></h2>
       <div id="room-notice" class="notice error" role="alert" hidden></div>
       <div id="disconnected" class="notice error" role="alert" hidden>
-        <p>You've been disconnected from the room, so this list is no longer up to date.</p>
-        <button type="button" id="join-again">Join again</button>
+        <p id="disconnected-message">You've been disconnected from the room. Reconnecting automatically…</p>
+        <button type="button" id="join-again">Try again now</button>
+        <button type="button" id="stop-reconnecting" class="secondary">Stop reconnecting</button>
       </div>
       <p id="leader-note" class="notice leader-note" hidden>👑 You are the session leader of this room.</p>
 
@@ -332,6 +350,14 @@
       <button type="button" id="scoring-help-button" class="link">How to score?</button>
       <div id="cards" class="cards" role="group" aria-labelledby="cards-heading"></div>
       <p id="vote-count" aria-live="polite">Votes: 0 of 0</p>
+      <button type="button" id="reveal-votes" hidden>Reveal votes</button>
+      <div aria-live="polite">
+        <section id="vote-results" aria-labelledby="results-heading" hidden>
+          <h2 id="results-heading">Revealed votes</h2>
+          <p id="results-message" hidden></p>
+          <ul id="revealed-values"></ul>
+        </section>
+      </div>
       <p id="coffee-summary" class="coffee-summary" aria-live="polite" hidden></p>
 
       <h2 id="people-heading">People in the room (<span id="people-count">0</span>)</h2>
@@ -426,6 +452,19 @@
     const COFFEE_CARD = '☕';
     const FIBONACCI_CARDS = ['1', '2', '3', '5', '8', '13', '?'];
     const DECK_CARDS = [...FIBONACCI_CARDS, COFFEE_CARD];
+    const RECONNECT_DELAYS = [2000, 4000, 8000, 15000];
+    const RECONNECT_ATTEMPT_TIMEOUT = 10000;
+
+    function reconnectDelay(attempt) {
+      return RECONNECT_DELAYS[Math.min(Math.max(attempt, 0), RECONNECT_DELAYS.length - 1)];
+    }
+
+    function reconnectSuccessMessage(state) {
+      const voteMessage = state && state.revealed
+        ? 'Voting is locked until the next round is reset.'
+        : 'You can vote again.';
+      return `Rejoined as a new participant. Your previous vote was lost. ${voteMessage}`;
+    }
 
     const SCORING_GUIDANCE_HTML = `
       <h3>Number cards (1–13)</h3>
@@ -470,6 +509,44 @@
       return "Sorry, your vote couldn't be sent. Please pick your card again.";
     }
 
+    function isRoomLeader(state, me) {
+      return !!(me && state && state.hostId === me);
+    }
+
+    function sortedVoteValues(votes) {
+      const integer = /^\d+$/;
+      return Object.values(votes).sort((a, b) => {
+        const aIsNumber = integer.test(a);
+        const bIsNumber = integer.test(b);
+        if (aIsNumber !== bIsNumber) return aIsNumber ? -1 : 1;
+        if (aIsNumber) {
+          const x = BigInt(a), y = BigInt(b);
+          if (x !== y) return x < y ? -1 : 1;
+        }
+        return a < b ? -1 : a > b ? 1 : 0;
+      });
+    }
+
+    function roomErrorKind(message, revealPending) {
+      switch (message) {
+        case 'Only the host can reveal votes':
+        case 'Votes are already revealed':
+        case 'Invalid reveal message':
+          return 'reveal';
+        case 'Voting is locked until reset':
+        case 'Invalid vote message':
+          return 'vote';
+        default:
+          return revealPending ? 'ambiguous' : 'vote';
+      }
+    }
+
+    function revealErrorMessage(message) {
+      if (message === 'Only the host can reveal votes') return 'Only the session leader can reveal the votes.';
+      if (message === 'Votes are already revealed') return 'The votes have already been revealed.';
+      return "Sorry, the votes couldn't be revealed. Please try again.";
+    }
+
     // Local record of my own pick: the back end withholds vote values until the reveal
     // and does not acknowledge individual votes, so rollback is best effort.
     const NO_VOTE = Object.freeze({ selected: null, previous: null });
@@ -505,7 +582,8 @@
       joinChoice: $('join-choice'), createButton: $('create-button'),
       roomCode: $('room-code'), roomCodeError: $('room-code-error'), joinCodeButton: $('join-code-button'),
       roomCodeLabel: $('room-code-label'), roomNotice: $('room-notice'),
-      disconnected: $('disconnected'), joinAgain: $('join-again'),
+      disconnected: $('disconnected'), disconnectedMessage: $('disconnected-message'),
+      joinAgain: $('join-again'), stopReconnecting: $('stop-reconnecting'),
       leaderNote: $('leader-note'), shareLink: $('share-link'),
       copyButton: $('copy-button'), copyStatus: $('copy-status'),
       people: $('people'), peopleCount: $('people-count'),
@@ -515,10 +593,12 @@
       scoringModal: $('scoring-modal'),
       scoringModalClose: $('scoring-modal-close'),
       scoringGuidance: $('scoring-guidance'),
+      revealVotes: $('reveal-votes'), voteResults: $('vote-results'),
+      resultsMessage: $('results-message'), revealedValues: $('revealed-values'),
     };
 
     let socket = null;
-    let session = null; // { room, name, me, joined, vote, lastState }
+    let session = null;
 
     const cardButtons = DECK_CARDS.map(card => {
       const button = document.createElement('button');
@@ -614,11 +694,35 @@
     }
 
     function connect(room, name) {
-      if (socket) socket.close();
+      if (socket) {
+        socket.close();
+        socket = null;
+      }
       setBusy(true);
-      session = { room, name, me: null, joined: false, vote: NO_VOTE, lastState: null };
-      const ws = new WebSocket(buildSocketUrl(BACKEND_URL, room, name, DECK));
+      session = {
+        room, name, me: null, joined: false, vote: NO_VOTE, lastState: null,
+        recovering: false, stopped: false, reconnectAttempt: 0,
+        reconnectTimer: null, attemptTimer: null, revealPending: false,
+      };
+      openSocket(false);
+    }
+
+    function openSocket() {
+      if (!session) return;
+      clearTimeout(session.attemptTimer);
+      const ws = new WebSocket(buildSocketUrl(BACKEND_URL, session.room, session.name, DECK));
       socket = ws;
+      session.attemptTimer = setTimeout(() => {
+        if (socket !== ws) return;
+        socket = null;
+        ws.close();
+        if (session.recovering) {
+          scheduleReconnect();
+        } else {
+          setBusy(false);
+          showNotice(el.joinNotice, "We couldn't get you into this room. It may be full (50 people max) or the server may be waking up — please try again in a moment.");
+        }
+      }, RECONNECT_ATTEMPT_TIMEOUT);
 
       ws.addEventListener('message', event => {
         if (ws !== socket) return;
@@ -627,18 +731,32 @@
         if (msg.type === 'welcome') {
           session.me = msg.userId;
         } else if (msg.type === 'state') {
-          if (!session.joined) enterRoom();
-          if (session.lastState && session.lastState.revealed && !msg.revealed) showNotice(el.roomNotice, '');
+          clearTimeout(session.attemptTimer);
+          if (!session.joined) {
+            session.joined = true;
+            enterRoom();
+          }
+          if (session.recovering) {
+            session.recovering = false;
+            session.stopped = false;
+            session.reconnectAttempt = 0;
+            clearTimeout(session.reconnectTimer);
+            session.vote = NO_VOTE;
+            session.lastState = null;
+            el.disconnected.hidden = true;
+            el.people.classList.remove('stale');
+            showNotice(el.roomNotice, reconnectSuccessMessage(msg));
+          }
+          if (session.lastState && session.lastState.revealed !== msg.revealed) showNotice(el.roomNotice, '');
+          if (msg.revealed || !isRoomLeader(msg, session.me)) session.revealPending = false;
           session.vote = applyRoomState(session.vote, session.lastState, msg, session.me);
           session.lastState = msg;
           renderRoom(msg);
         } else if (msg.type === 'error') {
           if (session.joined) {
-            // Votes are the only messages sent from the room, so any error here is about a vote.
-            session.vote = rollBackVote(session.vote);
-            showNotice(el.roomNotice, voteErrorMessage(msg.message));
-            renderCards();
+            handleRoomError(msg.message);
           } else {
+            setBusy(false);
             showNotice(el.joinNotice, msg.message);
           }
         }
@@ -646,12 +764,12 @@
 
       ws.addEventListener('close', () => {
         if (ws !== socket) return;
+        clearTimeout(session.attemptTimer);
         socket = null;
         if (session.joined) {
-          el.disconnected.hidden = false;
-          el.people.classList.add('stale');
-          renderCards();
-          el.joinAgain.focus();
+          startReconnect();
+        } else if (session.recovering) {
+          scheduleReconnect();
         } else {
           setBusy(false);
           showNotice(el.joinNotice, "We couldn't get you into this room. It may be full (50 people max) or the server may be waking up — please try again in a moment.");
@@ -659,7 +777,65 @@
       });
     }
 
-    function enterRoom() {
+    function startReconnect() {
+      if (!session || session.stopped) return;
+      session.joined = false;
+      session.me = null;
+      session.vote = NO_VOTE;
+      session.lastState = null;
+      session.recovering = true;
+      session.reconnectAttempt = 0;
+      session.revealPending = false;
+      el.disconnected.hidden = false;
+      el.disconnectedMessage.textContent = "You've been disconnected from the room. Reconnecting automatically…";
+      el.stopReconnecting.hidden = false;
+      el.people.classList.add('stale');
+      el.voteResults.classList.add('stale');
+      el.leaderNote.hidden = true;
+      el.coffeeSummary.hidden = true;
+      renderVotingControls();
+      scheduleReconnect();
+    }
+
+    function scheduleReconnect() {
+      if (!session || !session.recovering || session.stopped) return;
+      clearTimeout(session.reconnectTimer);
+      const delay = reconnectDelay(session.reconnectAttempt);
+      session.reconnectAttempt += 1;
+      el.disconnectedMessage.textContent = "You've been disconnected from the room. Reconnecting automatically…";
+      session.reconnectTimer = setTimeout(() => openSocket(true), delay);
+    }
+
+    function stopReconnect() {
+      if (!session) return;
+      session.stopped = true;
+      session.recovering = false;
+      clearTimeout(session.reconnectTimer);
+      clearTimeout(session.attemptTimer);
+      if (socket) {
+        socket.close();
+        socket = null;
+      }
+      el.disconnectedMessage.textContent = 'Reconnecting stopped. Use Try again now to join the room again.';
+      el.stopReconnecting.hidden = true;
+    }
+
+    function tryReconnectNow() {
+      if (!session) return;
+      clearTimeout(session.reconnectTimer);
+      clearTimeout(session.attemptTimer);
+      if (socket) {
+        socket.close();
+        socket = null;
+      }
+      session.stopped = false;
+      session.recovering = true;
+      session.reconnectAttempt = 0;
+      el.disconnectedMessage.textContent = "You've been disconnected from the room. Reconnecting now…";
+      openSocket(true);
+    }
+
+    function enterRoom(recovering = false) {
       session.joined = true;
       const link = buildShareLink(location.href, session.room);
       history.replaceState(null, '', link);
@@ -670,15 +846,18 @@
       showNotice(el.roomNotice, '');
       el.disconnected.hidden = true;
       el.people.classList.remove('stale');
+      el.voteResults.classList.remove('stale');
       el.joinScreen.hidden = true;
       el.roomScreen.hidden = false;
       setBusy(false);
     }
 
     function renderRoom(state) {
-      el.leaderNote.hidden = state.hostId !== session.me;
+      el.leaderNote.hidden = !isRoomLeader(state, session.me);
       const { voted, total } = summariseVoting(state);
       el.voteCount.textContent = `Votes: ${voted} of ${total}`;
+      renderVotingControls();
+      renderResults(state);
       if (state.revealed) {
         const coffeeCount = countCoffeeVotes(state);
         el.coffeeSummary.hidden = false;
@@ -694,7 +873,6 @@
         el.coffeeSummary.hidden = true;
         el.coffeeSummary.replaceChildren();
       }
-      renderCards();
       const people = peopleForDisplay(state, session.me);
       el.peopleCount.textContent = people.length;
       el.people.replaceChildren(...people.map(person => {
@@ -714,19 +892,49 @@
           badge.textContent = '👑 Session leader';
           li.append(badge);
         }
-        if (person.hasVoted) {
+        if (person.hasVoted || state.revealed) {
           const badge = document.createElement('span');
-          badge.className = 'badge voted';
-          badge.textContent = '✓ Voted';
+          badge.className = person.hasVoted ? 'badge voted' : 'badge';
+          badge.textContent = person.hasVoted ? '✓ Voted' : 'No vote';
           li.append(badge);
         }
         return li;
       }));
     }
 
+    function renderResults(state) {
+      el.voteResults.hidden = !state.revealed;
+      if (!state.revealed) {
+        el.revealedValues.replaceChildren();
+        return;
+      }
+      const hasVoteMap = state.votes && typeof state.votes === 'object' && !Array.isArray(state.votes);
+      const values = hasVoteMap ? sortedVoteValues(state.votes) : [];
+      el.revealedValues.replaceChildren(...values.map(value => {
+        const item = document.createElement('li');
+        item.textContent = value;
+        return item;
+      }));
+      showNotice(el.resultsMessage, !hasVoteMap ? 'The revealed votes are unavailable.' :
+        values.length === 0 ? 'No votes were cast.' : '');
+    }
+
+    function roomConnected() {
+      return !!(socket && socket.readyState === WebSocket.OPEN && session && session.joined && session.lastState);
+    }
+
     function canVote() {
-      return !!(socket && socket.readyState === WebSocket.OPEN && session && session.joined &&
-        session.lastState && !summariseVoting(session.lastState).locked);
+      return roomConnected() && !session.lastState.revealed && !session.revealPending;
+    }
+
+    function canReveal() {
+      return canVote() && isRoomLeader(session.lastState, session.me);
+    }
+
+    function renderVotingControls() {
+      renderCards();
+      el.revealVotes.hidden = !roomConnected() || !isRoomLeader(session.lastState, session.me);
+      el.revealVotes.disabled = !canReveal();
     }
 
     function renderCards() {
@@ -757,6 +965,38 @@
       renderCards();
     }
 
+    function revealVotes() {
+      if (!canReveal()) {
+        if (!roomConnected()) showNotice(el.roomNotice, "You're not connected. Join again to reveal the votes.");
+        return;
+      }
+      try {
+        socket.send(JSON.stringify({ type: 'reveal' }));
+      } catch (e) {
+        showNotice(el.roomNotice, revealErrorMessage());
+        return;
+      }
+      session.revealPending = true;
+      showNotice(el.roomNotice, '');
+      renderVotingControls();
+    }
+
+    function handleRoomError(message) {
+      const kind = roomErrorKind(message, session.revealPending);
+      if (kind === 'vote') {
+        if (!session.lastState.revealed) session.vote = rollBackVote(session.vote);
+        showNotice(el.roomNotice, voteErrorMessage(message));
+      } else {
+        session.revealPending = false;
+        if (kind === 'ambiguous') {
+          showNotice(el.roomNotice, "The room couldn't process an action. Check the room and try again.");
+        } else if (message !== 'Votes are already revealed' || !session.lastState.revealed) {
+          showNotice(el.roomNotice, revealErrorMessage(message));
+        }
+      }
+      renderVotingControls();
+    }
+
     async function copyLink() {
       el.copyStatus.className = '';
       try {
@@ -783,12 +1023,10 @@
       showNotice(el.joinNotice, '');
       showJoinScreen();
     });
-    el.joinAgain.addEventListener('click', () => {
-      el.name.value = session ? session.name : '';
-      showNotice(el.joinNotice, '');
-      showJoinScreen();
-    });
+    el.joinAgain.addEventListener('click', tryReconnectNow);
+    el.stopReconnecting.addEventListener('click', stopReconnect);
     el.copyButton.addEventListener('click', copyLink);
+    el.revealVotes.addEventListener('click', revealVotes);
     el.shareLink.addEventListener('focus', () => el.shareLink.select());
 
     // Modal event listeners

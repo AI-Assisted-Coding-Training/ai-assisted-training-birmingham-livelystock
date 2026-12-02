@@ -28,6 +28,8 @@ Preflight check: Copilot Chat must reply to `Hello`.
 2. Open <http://localhost:8000/> for the app.
 3. Open <http://localhost:8000/tests/core-tests.html> to run the unit tests. The page loads the core logic from `index.html` and shows pass or fail for each test.
 
+To try a reveal, create a room and open its share link in another browser tab. After voting, select **Reveal votes** as the session leader. Both tabs show the same sorted values without voter names; the separate roster marks anyone who did not vote. Anonymity is display-only: the backend sends the associated voter IDs after reveal.
+
 ## Project structure
 
 | Path | Contents |
