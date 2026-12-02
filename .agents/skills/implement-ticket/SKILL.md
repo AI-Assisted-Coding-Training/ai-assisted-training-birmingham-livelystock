@@ -93,3 +93,19 @@ Once the user has answered, update the plan to reflect every answer and move on.
 Invoke the `create-pull-request` skill. Pass it the ticket reference (`Closes #<ID>`) so it appears in the `## Related` section, and the ticket title for the branch name and PR title. That skill commits the work, asks the user to confirm the branch, title and description, and then pushes and opens the PR.
 
 Report the PR URL when it finishes.
+
+### 7. Summary of work done
+
+Display a summary table of all steps executed (steps 1–6) showing:
+
+- **Step**: step name and number
+- **Model**: which AI model was used (e.g., `gpt-6-astra`, `claude-sonnet-5.5`)
+- **Input tokens**: estimated or actual input token count
+- **Output tokens**: estimated or actual output token count
+- **Cost**: estimated cost in USD (calculated from input and output tokens using the model's pricing)
+
+Include:
+1. A header with the ticket title and PR URL
+2. The summary table sorted by step order
+3. Total counts for input tokens, output tokens, and total cost
+4. Any notes about token or cost estimation methodology
