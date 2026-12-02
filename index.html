@@ -132,6 +132,31 @@
       border: 1px solid var(--accent);
       border-radius: 999px;
     }
+    .badge.voted { border-color: var(--ok); color: var(--ok); }
+    .badge + .badge { margin-left: .4rem; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr));
+      gap: .6rem;
+      margin-bottom: .75rem;
+    }
+    .cards button {
+      aspect-ratio: 2 / 3;
+      padding: 0;
+      font-size: 1.4rem;
+      background: var(--bg);
+      border: 2px solid rgba(255, 255, 255, .25);
+      transition: transform .15s ease;
+    }
+    .cards button:not(:disabled):hover { border-color: var(--accent-2); }
+    .cards button[aria-pressed="true"] {
+      background: linear-gradient(160deg, var(--accent), var(--accent-2));
+      border-color: var(--text);
+      transform: translateY(-.35rem);
+      box-shadow: 0 8px 18px rgba(124, 92, 255, .5);
+    }
+    .cards button:disabled[aria-pressed="true"] { opacity: .85; }
+    #vote-count { color: var(--text); margin-bottom: 1.25rem; }
     #copy-status { min-height: 1.4rem; font-size: .9rem; }
     #copy-status.ok { color: var(--ok); }
     .sr-only {
@@ -216,6 +241,10 @@
         <p id="copy-status" aria-live="polite"></p>
       </div>
 
+      <h2 id="cards-heading">Pick your card</h2>
+      <div id="cards" class="cards" role="group" aria-labelledby="cards-heading"></div>
+      <p id="vote-count" aria-live="polite">Votes: 0 of 0</p>
+
       <h2 id="people-heading">People in the room (<span id="people-count">0</span>)</h2>
       <ul id="people" class="people" aria-labelledby="people-heading" aria-live="polite"></ul>
     </section>
@@ -294,6 +323,62 @@
       url.searchParams.set('room', room);
       return url.toString();
     }
+
+    const FIBONACCI_CARDS = ['1', '2', '3', '5', '8', '13', '?'];
+
+    // Counts come only from hasVoted, never from vote values.
+    function summariseVoting(state) {
+      const users = (state && state.users) || [];
+      return {
+        voted: users.filter(u => u.hasVoted === true).length,
+        total: users.length,
+        locked: !!(state && state.revealed),
+      };
+    }
+
+    function peopleForDisplay(state, me) {
+      return numberDuplicateNames((state && state.users) || []).map(u => ({
+        id: u.id,
+        label: u.label,
+        isMe: u.id === me,
+        isLeader: u.id === state.hostId,
+        hasVoted: u.hasVoted === true,
+      }));
+    }
+
+    function voteErrorMessage(serverMessage) {
+      if (serverMessage === 'Voting is locked until reset') {
+        return "The votes have already been revealed, so your vote can't be changed now.";
+      }
+      if (serverMessage === 'Rate limit exceeded') {
+        return "Whoa, that was quick! Wait a moment, then pick your card again.";
+      }
+      return "Sorry, your vote couldn't be sent. Please pick your card again.";
+    }
+
+    // Local record of my own pick: the back end withholds vote values until the reveal
+    // and does not acknowledge individual votes, so rollback is best effort.
+    const NO_VOTE = Object.freeze({ selected: null, previous: null });
+
+    function pickCard(vote, card) {
+      if (vote.selected === card) return vote;
+      return { selected: card, previous: vote.selected };
+    }
+
+    function rollBackVote(vote) {
+      return { selected: vote.previous, previous: vote.previous };
+    }
+
+    function applyRoomState(vote, prevState, state, me) {
+      if (state.revealed) {
+        const value = state.votes && Object.prototype.hasOwnProperty.call(state.votes, me) ? state.votes[me] : null;
+        return { selected: value, previous: value };
+      }
+      const mine = s => ((s && s.users) || []).find(u => u.id === me);
+      const wasReset = (prevState && prevState.revealed) ||
+        (mine(prevState) && mine(prevState).hasVoted && !(mine(state) && mine(state).hasVoted));
+      return wasReset ? NO_VOTE : vote;
+    }
   </script>
 
   <script>
@@ -310,10 +395,21 @@
       leaderNote: $('leader-note'), shareLink: $('share-link'),
       copyButton: $('copy-button'), copyStatus: $('copy-status'),
       people: $('people'), peopleCount: $('people-count'),
+      cards: $('cards'), voteCount: $('vote-count'),
     };
 
     let socket = null;
-    let session = null; // { room, name, me, joined }
+    let session = null; // { room, name, me, joined, vote, lastState }
+
+    const cardButtons = FIBONACCI_CARDS.map(card => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = card;
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => castVote(card));
+      return button;
+    });
+    el.cards.replaceChildren(...cardButtons);
 
     function roomFromAddress() {
       const room = new URLSearchParams(location.search).get('room');
@@ -383,7 +479,7 @@
     function connect(room, name) {
       if (socket) socket.close();
       setBusy(true);
-      session = { room, name, me: null, joined: false };
+      session = { room, name, me: null, joined: false, vote: NO_VOTE, lastState: null };
       const ws = new WebSocket(buildSocketUrl(BACKEND_URL, room, name, DECK));
       socket = ws;
 
@@ -395,9 +491,19 @@
           session.me = msg.userId;
         } else if (msg.type === 'state') {
           if (!session.joined) enterRoom();
+          if (session.lastState && session.lastState.revealed && !msg.revealed) showNotice(el.roomNotice, '');
+          session.vote = applyRoomState(session.vote, session.lastState, msg, session.me);
+          session.lastState = msg;
           renderRoom(msg);
         } else if (msg.type === 'error') {
-          showNotice(session.joined ? el.roomNotice : el.joinNotice, msg.message);
+          if (session.joined) {
+            // Votes are the only messages sent from the room, so any error here is about a vote.
+            session.vote = rollBackVote(session.vote);
+            showNotice(el.roomNotice, voteErrorMessage(msg.message));
+            renderCards();
+          } else {
+            showNotice(el.joinNotice, msg.message);
+          }
         }
       });
 
@@ -407,6 +513,7 @@
         if (session.joined) {
           el.disconnected.hidden = false;
           el.people.classList.add('stale');
+          renderCards();
           el.joinAgain.focus();
         } else {
           setBusy(false);
@@ -433,27 +540,69 @@
 
     function renderRoom(state) {
       el.leaderNote.hidden = state.hostId !== session.me;
-      const people = numberDuplicateNames(state.users || []);
+      const { voted, total } = summariseVoting(state);
+      el.voteCount.textContent = `Votes: ${voted} of ${total}`;
+      renderCards();
+      const people = peopleForDisplay(state, session.me);
       el.peopleCount.textContent = people.length;
       el.people.replaceChildren(...people.map(person => {
         const li = document.createElement('li');
         const name = document.createElement('span');
         name.textContent = person.label;
         li.append(name);
-        if (person.id === session.me) {
+        if (person.isMe) {
           const you = document.createElement('span');
           you.className = 'you';
           you.textContent = '(you)';
           li.append(you);
         }
-        if (person.id === state.hostId) {
+        if (person.isLeader) {
           const badge = document.createElement('span');
           badge.className = 'badge';
           badge.textContent = '👑 Session leader';
           li.append(badge);
         }
+        if (person.hasVoted) {
+          const badge = document.createElement('span');
+          badge.className = 'badge voted';
+          badge.textContent = '✓ Voted';
+          li.append(badge);
+        }
         return li;
       }));
+    }
+
+    function canVote() {
+      return !!(socket && socket.readyState === WebSocket.OPEN && session && session.joined &&
+        session.lastState && !summariseVoting(session.lastState).locked);
+    }
+
+    function renderCards() {
+      const enabled = canVote();
+      const selected = session ? session.vote.selected : null;
+      cardButtons.forEach((button, i) => {
+        button.disabled = !enabled;
+        button.setAttribute('aria-pressed', String(FIBONACCI_CARDS[i] === selected));
+      });
+    }
+
+    function castVote(card) {
+      if (!canVote()) {
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+          showNotice(el.roomNotice, "You're not connected, so your vote wasn't sent. Join again to vote.");
+        }
+        return;
+      }
+      if (session.vote.selected === card) return;
+      try {
+        socket.send(JSON.stringify({ type: 'vote', value: card }));
+      } catch (e) {
+        showNotice(el.roomNotice, voteErrorMessage(null));
+        return;
+      }
+      session.vote = pickCard(session.vote, card);
+      showNotice(el.roomNotice, '');
+      renderCards();
     }
 
     async function copyLink() {
