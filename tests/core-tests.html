@@ -54,6 +54,7 @@
         return { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
                  numberDuplicateNames, buildSocketUrl, buildShareLink,
                  FIBONACCI_CARDS, summariseVoting, peopleForDisplay, voteErrorMessage,
+                 isRoomLeader, sortedVoteValues, roomErrorKind, revealErrorMessage,
                  NO_VOTE, pickCard, rollBackVote, applyRoomState };`)();
     }
 
@@ -61,6 +62,7 @@
       const { generateRoomCode, normaliseRoomCode, validateRoomCode, validateName,
               numberDuplicateNames, buildSocketUrl, buildShareLink,
               FIBONACCI_CARDS, summariseVoting, peopleForDisplay, voteErrorMessage,
+              isRoomLeader, sortedVoteValues, roomErrorKind, revealErrorMessage,
               NO_VOTE, pickCard, rollBackVote, applyRoomState } = core;
       const s = n => 'a'.repeat(n);
 
@@ -192,6 +194,29 @@
         assertEqual(voteErrorMessage('Voting is locked until reset'), "The votes have already been revealed, so your vote can't be changed now.");
         assertEqual(voteErrorMessage('Rate limit exceeded'), 'Whoa, that was quick! Wait a moment, then pick your card again.');
         assertEqual(voteErrorMessage('Internal error'), "Sorry, your vote couldn't be sent. Please pick your card again.");
+      });
+
+      test('reveal leadership follows the latest host and requires a welcome identity', () => {
+        const initial = room([host(false), alice(false)]);
+        assertEqual([isRoomLeader(initial, 'h'), isRoomLeader(initial, 'a')], [true, false]);
+        const promoted = room([alice(false)], { hostId: 'a' });
+        assertEqual([isRoomLeader(promoted, 'h'), isRoomLeader(promoted, 'a')], [false, true]);
+        assertEqual(isRoomLeader(room([], { hostId: null }), null), false);
+      });
+
+      test('revealed results sort values numerically without discarding duplicates or text', () => {
+        assertEqual(sortedVoteValues({ h: '13', a: '?', b: '5', c: '2', d: '5', e: 'Coffee' }),
+          ['2', '5', '5', '13', '?', 'Coffee']);
+        assertEqual(sortedVoteValues({}), []);
+      });
+
+      test('reveal refusals are distinct from vote and ambiguous errors', () => {
+        assertEqual(roomErrorKind('Only the host can reveal votes', true), 'reveal');
+        assertEqual(roomErrorKind('Votes are already revealed', false), 'reveal');
+        assertEqual(roomErrorKind('Invalid vote message', true), 'vote');
+        assertEqual(roomErrorKind('Rate limit exceeded', true), 'ambiguous');
+        assertEqual(roomErrorKind('Rate limit exceeded', false), 'vote');
+        assertEqual(revealErrorMessage('Only the host can reveal votes'), 'Only the session leader can reveal the votes.');
       });
 
       test('picking a card selects it and remembers the previous one', () => {
