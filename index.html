@@ -177,9 +177,86 @@
       clip: rect(0 0 0 0);
       white-space: nowrap;
     }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      place-items: center;
+      background: rgba(0, 0, 0, .6);
+      z-index: 1000;
+    }
+    .modal-overlay[open] {
+      display: grid;
+    }
+    .modal-overlay[open] .modal {
+      animation: modal-enter .2s ease-out;
+    }
+    .modal {
+      max-width: 28rem;
+      max-height: 80vh;
+      padding: 1.5rem;
+      background: linear-gradient(160deg, var(--card), #262a55);
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 1rem;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, .45);
+      overflow-y: auto;
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    .modal-title {
+      font-size: 1.3rem;
+      font-weight: 700;
+      margin: 0;
+    }
+    .modal-close {
+      flex-shrink: 0;
+      width: 2rem;
+      height: 2rem;
+      padding: 0;
+      font-size: 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, .2);
+      border-radius: .5rem;
+      cursor: pointer;
+    }
+    .modal-close:hover { border-color: var(--accent-2); }
+    .modal-close:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+    .modal-content {
+      line-height: 1.6;
+      color: var(--text);
+    }
+    .modal-content h3 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin: .75rem 0 .4rem;
+      color: var(--accent-2);
+    }
+    .modal-content p {
+      margin: 0 0 .75rem;
+      color: var(--muted);
+    }
+    @keyframes modal-enter {
+      from {
+        opacity: 0;
+        transform: scale(.95);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
     @keyframes float { 50% { transform: translateY(-.6rem); } }
     @media (prefers-reduced-motion: reduce) {
       .horse { animation: none; }
+      .modal-overlay[open] .modal { animation: none; }
     }
   </style>
 </head>
@@ -252,6 +329,7 @@
       </div>
 
       <h2 id="cards-heading">Pick your card</h2>
+      <button type="button" id="scoring-help-button" class="link">How to score?</button>
       <div id="cards" class="cards" role="group" aria-labelledby="cards-heading"></div>
       <p id="vote-count" aria-live="polite">Votes: 0 of 0</p>
       <p id="coffee-summary" class="coffee-summary" aria-live="polite" hidden></p>
@@ -259,6 +337,16 @@
       <h2 id="people-heading">People in the room (<span id="people-count">0</span>)</h2>
       <ul id="people" class="people" aria-labelledby="people-heading" aria-live="polite"></ul>
     </section>
+
+    <div id="scoring-modal-overlay" class="modal-overlay" role="presentation">
+      <div id="scoring-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="scoring-modal-title">
+        <div class="modal-header">
+          <h2 id="scoring-modal-title" class="modal-title">How to score</h2>
+          <button type="button" id="scoring-modal-close" class="modal-close" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-content" id="scoring-guidance"></div>
+      </div>
+    </div>
   </main>
 
   <script id="core">
@@ -339,7 +427,15 @@
     const FIBONACCI_CARDS = ['1', '2', '3', '5', '8', '13', '?'];
     const DECK_CARDS = [...FIBONACCI_CARDS, COFFEE_CARD];
 
-    // Counts come only from hasVoted, never from vote values.
+    const SCORING_GUIDANCE_HTML = `
+      <h3>Number cards (1–13)</h3>
+      <p>Fibonacci numbers help your team estimate how much work a story is. Pick the number that feels right for the effort or complexity.</p>
+      <h3>Question mark (?)</h3>
+      <p>Not sure yet? Pick this to show uncertainty and spark discussion — no guess is wrong.</p>
+      <h3>Coffee card (☕)</h3>
+      <p>Request a break! When the team votes, if someone picks coffee, the leader can pause the voting round and take a breather.</p>
+    `;
+
     function summariseVoting(state) {
       const users = (state && state.users) || [];
       return {
@@ -414,6 +510,11 @@
       copyButton: $('copy-button'), copyStatus: $('copy-status'),
       people: $('people'), peopleCount: $('people-count'),
       cards: $('cards'), voteCount: $('vote-count'), coffeeSummary: $('coffee-summary'),
+      scoringHelpButton: $('scoring-help-button'),
+      scoringModalOverlay: $('scoring-modal-overlay'),
+      scoringModal: $('scoring-modal'),
+      scoringModalClose: $('scoring-modal-close'),
+      scoringGuidance: $('scoring-guidance'),
     };
 
     let socket = null;
@@ -432,6 +533,20 @@
       return button;
     });
     el.cards.replaceChildren(...cardButtons);
+
+    // Initialize guidance content
+    el.scoringGuidance.innerHTML = SCORING_GUIDANCE_HTML;
+
+    // Modal management
+    function openScoringModal() {
+      el.scoringModalOverlay.setAttribute('open', '');
+      el.scoringModalClose.focus();
+    }
+
+    function closeScoringModal() {
+      el.scoringModalOverlay.removeAttribute('open');
+      el.scoringHelpButton.focus();
+    }
 
     function roomFromAddress() {
       const room = new URLSearchParams(location.search).get('room');
@@ -675,6 +790,18 @@
     });
     el.copyButton.addEventListener('click', copyLink);
     el.shareLink.addEventListener('focus', () => el.shareLink.select());
+
+    // Modal event listeners
+    el.scoringHelpButton.addEventListener('click', openScoringModal);
+    el.scoringModalClose.addEventListener('click', closeScoringModal);
+    el.scoringModalOverlay.addEventListener('click', event => {
+      if (event.target === el.scoringModalOverlay) closeScoringModal();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && el.scoringModalOverlay.hasAttribute('open')) {
+        closeScoringModal();
+      }
+    });
 
     showJoinScreen();
   </script>
