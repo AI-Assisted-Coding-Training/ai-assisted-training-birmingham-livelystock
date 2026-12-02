@@ -30,6 +30,8 @@ Preflight check: Copilot Chat must reply to `Hello`.
 
 To try a reveal, create a room and open its share link in another browser tab. After voting, select **Reveal votes** as the session leader. Both tabs show the same sorted values without voter names; the separate roster marks anyone who did not vote. Anonymity is display-only: the backend sends the associated voter IDs after reveal.
 
+Once someone has voted or the results are showing, the session leader can select **Start new round**. Both tabs should clear their votes and return to card picking.
+
 ## Project structure
 
 | Path | Contents |
