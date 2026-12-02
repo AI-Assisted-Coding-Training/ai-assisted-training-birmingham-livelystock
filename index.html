@@ -274,9 +274,10 @@
       <button type="button" id="reveal-votes" hidden>Reveal votes</button>
       <div aria-live="polite">
         <section id="vote-results" aria-labelledby="results-heading" hidden>
-          <h2 id="results-heading">Revealed votes</h2>
+          <h2 id="results-heading" tabindex="-1">Revealed votes</h2>
           <p id="results-message" hidden></p>
           <ul id="revealed-values"></ul>
+          <button type="button" id="reveal-names" hidden>Reveal names</button>
         </section>
       </div>
       <p id="coffee-summary" class="coffee-summary" aria-live="polite" hidden></p>
@@ -403,9 +404,9 @@
       return !!(me && state && state.hostId === me);
     }
 
-    function sortedVoteValues(votes) {
+    function sortedVoteEntries(votes) {
       const integer = /^\d+$/;
-      return Object.values(votes).sort((a, b) => {
+      return Object.entries(votes).sort(([aId, a], [bId, b]) => {
         const aIsNumber = integer.test(a);
         const bIsNumber = integer.test(b);
         if (aIsNumber !== bIsNumber) return aIsNumber ? -1 : 1;
@@ -413,8 +414,18 @@
           const x = BigInt(a), y = BigInt(b);
           if (x !== y) return x < y ? -1 : 1;
         }
-        return a < b ? -1 : a > b ? 1 : 0;
+        if (a !== b) return a < b ? -1 : 1;
+        return aId < bId ? -1 : aId > bId ? 1 : 0;
       });
+    }
+
+    function sortedVoteValues(votes) {
+      return sortedVoteEntries(votes).map(([, value]) => value);
+    }
+
+    function namedVoteValues(state) {
+      const labels = new Map(numberDuplicateNames(state.users).map(user => [user.id, user.label]));
+      return sortedVoteEntries(state.votes).map(([id, value]) => `${value} — ${labels.get(id) ?? 'Voter unavailable'}`);
     }
 
     function roomErrorKind(message, revealPending) {
@@ -478,7 +489,8 @@
       people: $('people'), peopleCount: $('people-count'),
       cards: $('cards'), voteCount: $('vote-count'), coffeeSummary: $('coffee-summary'),
       revealVotes: $('reveal-votes'), voteResults: $('vote-results'),
-      resultsMessage: $('results-message'), revealedValues: $('revealed-values'),
+      resultsHeading: $('results-heading'), resultsMessage: $('results-message'),
+      revealedValues: $('revealed-values'), revealNames: $('reveal-names'),
     };
 
     let socket = null;
@@ -566,7 +578,7 @@
     function connect(room, name) {
       if (socket) socket.close();
       setBusy(true);
-      session = { room, name, me: null, joined: false, vote: NO_VOTE, lastState: null, revealPending: false };
+      session = { room, name, me: null, joined: false, vote: NO_VOTE, lastState: null, revealPending: false, namesShown: false };
       const ws = new WebSocket(buildSocketUrl(BACKEND_URL, room, name, DECK));
       socket = ws;
 
@@ -580,6 +592,7 @@
           if (!session.joined) enterRoom();
           if (session.lastState && session.lastState.revealed !== msg.revealed) showNotice(el.roomNotice, '');
           if (msg.revealed || !isRoomLeader(msg, session.me)) session.revealPending = false;
+          if (!msg.revealed) session.namesShown = false;
           session.vote = applyRoomState(session.vote, session.lastState, msg, session.me);
           session.lastState = msg;
           renderRoom(msg);
@@ -601,6 +614,7 @@
           el.people.classList.add('stale');
           el.voteResults.classList.add('stale');
           renderVotingControls();
+          el.revealNames.hidden = true;
           el.joinAgain.focus();
         } else {
           setBusy(false);
@@ -678,12 +692,14 @@
 
     function renderResults(state) {
       el.voteResults.hidden = !state.revealed;
+      el.revealNames.hidden = !canRevealNames();
       if (!state.revealed) {
         el.revealedValues.replaceChildren();
         return;
       }
       const hasVoteMap = state.votes && typeof state.votes === 'object' && !Array.isArray(state.votes);
-      const values = hasVoteMap ? sortedVoteValues(state.votes) : [];
+      const values = !hasVoteMap ? [] :
+        session.namesShown ? namedVoteValues(state) : sortedVoteValues(state.votes);
       el.revealedValues.replaceChildren(...values.map(value => {
         const item = document.createElement('li');
         item.textContent = value;
@@ -695,6 +711,17 @@
 
     function roomConnected() {
       return !!(socket && socket.readyState === WebSocket.OPEN && session && session.joined && session.lastState);
+    }
+
+    function canRevealNames() {
+      return roomConnected() && session.lastState.revealed && !session.namesShown;
+    }
+
+    function revealNames() {
+      if (!canRevealNames()) return;
+      session.namesShown = true;
+      renderResults(session.lastState);
+      el.resultsHeading.focus();
     }
 
     function canVote() {
@@ -804,6 +831,7 @@
     });
     el.copyButton.addEventListener('click', copyLink);
     el.revealVotes.addEventListener('click', revealVotes);
+    el.revealNames.addEventListener('click', revealNames);
     el.shareLink.addEventListener('focus', () => el.shareLink.select());
 
     showJoinScreen();
