@@ -22,11 +22,18 @@ Preflight check: Copilot Chat must reply to `Hello`.
 2. Open it in VS Code.
 3. Open Copilot Chat and start working with the agent.
 
+## Running locally and testing
+
+1. From the repository root, run `python3 -m http.server 8000`.
+2. Open <http://localhost:8000/> for the app.
+3. Open <http://localhost:8000/tests/core-tests.html> to run the unit tests. The page loads the core logic from `index.html` and shows pass or fail for each test.
+
 ## Project structure
 
 | Path | Contents |
 |---|---|
 | `docs/` | Project documentation, including the [API contract](docs/api-contract.md) |
+| `tests/` | Browser-based unit tests for the app's core logic |
 | `.agents/skills/` | Agent skills |
 | `AGENTS.md` | Instructions for AI agents working in this repository |
 
